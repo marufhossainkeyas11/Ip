@@ -1,0 +1,94 @@
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+body {
+  padding-top: var(--safe-top);
+  background: #0a0a0f;
+}
+
+.pb-safe {
+  padding-bottom: calc(1.5rem + var(--safe-bottom));
+}
+
+.tab-active {
+  background: #7c3aed !important;
+  color: #fff !important;
+}
+
+.check-done {
+  opacity: .45;
+}
+
+.check-done .title-txt {
+  text-decoration: line-through;
+}
+
+.block-now {
+  border-color: #7c3aed !important;
+  background: #1e1535 !important;
+  box-shadow: 0 0 0 1px rgba(124, 58, 237, .35);
+}
+
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .3; }
+}
+
+.live-dot {
+  animation: blink 1.5s infinite;
+}
+
+/* Subject badge colors */
+.subj-math  { background: #2d1f00; color: #fbbf24; }
+.subj-phys  { background: #001d35; color: #60a5fa; }
+.subj-chem  { background: #002215; color: #34d399; }
+.subj-bio   { background: #2a0d1e; color: #f472b6; }
+.subj-any   { background: #1a1035; color: #a78bfa; }
+.subj-break { background: #1a1a1a; color: #9ca3af; }
+
+/* Left accent stripe */
+.str-left  { border-left: 3px solid; }
+.str-math  { border-color: #fbbf24; }
+.str-phys  { border-color: #60a5fa; }
+.str-chem  { border-color: #34d399; }
+.str-bio   { border-color: #f472b6; }
+.str-any   { border-color: #a78bfa; }
+.str-break { border-color: #2d2d2d; }
+
+/* Syllabus priority stars & completed state */
+.star-3 { color: #fbbf24; }
+.star-2 { color: #94a3b8; }
+.star-1 { color: #64748b; }
+
+.topic-done {
+  background: #0d2d1a !important;
+  border-color: #34d399 !important;
+}
+
+.topic-done .title-txt {
+  text-decoration: line-through;
+  color: #34d399;
+}
+
+input[type=checkbox] {
+  accent-color: #7c3aed;
+  width: 18px;
+  height: 18px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.fade-in {
+  animation: fadeIn .2s ease;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+::-webkit-scrollbar {
+  display: none;
+}
