@@ -6,6 +6,12 @@
 <meta name="theme-color" content="#7c3aed">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Study">
+<meta name="description" content="HSC পড়ার রুটিন, সিলেবাস ও প্রগতি ট্র্যাকার">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <title>Study Tracker</title>
 <script src="https://cdn.tailwindcss.com/3.4.17"></script>
 <style>
@@ -54,7 +60,7 @@
     </div>
     <div id="syncStatus" class="text-xs text-gray-500 flex items-center gap-1">
       <span class="live-dot inline-block w-1.5 h-1.5 rounded-full bg-green-400"></span>
-      synced
+      local
     </div>
   </div>
   <!-- Tab bar -->
@@ -214,13 +220,12 @@ const RULES = [
 ];
 
 // ═══════════════════════════════════════════════════════
-// STATE  (db-backed, localStorage fallback)
+// STATE — localStorage only (PWA offline-safe)
 // ═══════════════════════════════════════════════════════
-let DB = null;
 let state = { schedule:{}, syllabus:{} };
 let activeTab = 'today';
-let syllabusFilter = 'all'; // 'all'|'math'|'phys'|'chem'|'bio'
-let syllabusStarFilter = 0;  // 0=all, 1,2,3
+let syllabusFilter = 'all';
+let syllabusStarFilter = 0;
 
 function loadLocal() {
   try { state = JSON.parse(localStorage.getItem('study_state') || '{"schedule":{},"syllabus":{}}'); } catch(e){}
@@ -228,30 +233,12 @@ function loadLocal() {
   if(!state.syllabus) state.syllabus={};
 }
 function saveLocal() {
-  localStorage.setItem('study_state', JSON.stringify(state));
-}
-async function saveDB() {
-  if(!DB) return;
   try {
-    await DB.doc('state/main').set(state);
-    document.getElementById('syncStatus').innerHTML = `<span class="live-dot inline-block w-1.5 h-1.5 rounded-full bg-green-400"></span> synced`;
+    localStorage.setItem('study_state', JSON.stringify(state));
+    document.getElementById('syncStatus').innerHTML = `<span class="live-dot inline-block w-1.5 h-1.5 rounded-full bg-green-400"></span> saved`;
   } catch(e) {
-    document.getElementById('syncStatus').innerHTML = `<span class="inline-block w-1.5 h-1.5 rounded-full bg-yellow-400"></span> local`;
+    document.getElementById('syncStatus').innerHTML = `<span class="inline-block w-1.5 h-1.5 rounded-full bg-red-400"></span> error`;
   }
-}
-async function initDB() {
-  try {
-    DB = await claude.use('db');
-    if(!DB) return;
-    const snap = await DB.doc('state/main').get();
-    if(snap.exists) {
-      state = snap.data();
-      if(!state.schedule) state.schedule={};
-      if(!state.syllabus) state.syllabus={};
-      saveLocal();
-      renderActive();
-    }
-  } catch(e) {}
 }
 
 // ═══════════════════════════════════════════════════════
@@ -270,7 +257,6 @@ function getCurrentBlock(){
   }
   return -1;
 }
-function stars(n){ return '⭐'.repeat(n); }
 function subjCls(s){ return {math:'subj-math str-math',phys:'subj-phys str-phys',chem:'subj-chem str-chem',bio:'subj-bio str-bio',any:'subj-any str-any',break:'subj-break str-break'}[s]||'subj-break str-break'; }
 function subjBadge(s){ return {math:'subj-math',phys:'subj-phys',chem:'subj-chem',bio:'subj-bio',any:'subj-any',break:'subj-break'}[s]||'subj-break'; }
 function subjLabel(s){ return {math:'Math',phys:'Physics',chem:'Chem',bio:'Bio',any:'Any',break:'Break'}[s]||'—'; }
@@ -280,12 +266,12 @@ function subjLabel(s){ return {math:'Math',phys:'Physics',chem:'Chem',bio:'Bio',
 // ═══════════════════════════════════════════════════════
 function toggleSchedule(id){
   state.schedule[id] = !state.schedule[id];
-  saveLocal(); saveDB();
+  saveLocal();
   renderToday();
 }
 function toggleSyllabus(id){
   state.syllabus[id] = !state.syllabus[id];
-  saveLocal(); saveDB();
+  saveLocal();
   renderSyllabus();
 }
 
@@ -310,7 +296,6 @@ function renderToday(){
   const cls = subjCls;
 
   let html = `
-  <!-- stats -->
   <div class="grid grid-cols-3 gap-2 mb-3">
     <div class="bg-gray-900 rounded-xl p-3 text-center">
       <div class="text-2xl font-bold text-violet-400">${doneC}</div>
@@ -325,8 +310,6 @@ function renderToday(){
       <div class="text-xs text-gray-500 mt-0.5">পড়াশোনা</div>
     </div>
   </div>
-
-  <!-- progress -->
   <div class="bg-gray-900 rounded-xl px-4 py-3 mb-3">
     <div class="flex justify-between text-xs mb-2">
       <span class="text-gray-400">আজকের প্রগতি — ${bnDayFull()}</span>
@@ -340,10 +323,7 @@ function renderToday(){
       <span class="text-xs text-gray-500">এখন ${nowStr()}</span>
     </div>
   </div>
-
-  <!-- blocks -->
-  <div class="space-y-2">
-  `;
+  <div class="space-y-2">`;
 
   SCHEDULE.forEach((b,i)=>{
     const done = !!state.schedule[b.id];
@@ -369,7 +349,7 @@ function renderToday(){
   });
 
   html += `</div>
-  <button onclick="if(confirm('রিসেট করবো?')){state.schedule={};saveLocal();saveDB();renderToday();}" class="mt-3 w-full py-2.5 bg-gray-900 border border-gray-800 rounded-xl text-xs text-gray-500 hover:border-gray-700 transition-all">↺ আজকের progress রিসেট</button>`;
+  <button onclick="if(confirm('রিসেট করবো?')){state.schedule={};saveLocal();renderToday();}" class="mt-3 w-full py-2.5 bg-gray-900 border border-gray-800 rounded-xl text-xs text-gray-500 hover:border-gray-700 transition-all">↺ আজকের progress রিসেট</button>`;
 
   document.getElementById('page-today').innerHTML = html;
 }
@@ -379,15 +359,10 @@ function renderToday(){
 // ═══════════════════════════════════════════════════════
 function renderSyllabus(){
   const subjects = Object.keys(SYLLABUS);
-
-  // calc totals for overview
   const overview = subjects.map(sk=>{
     const sub = SYLLABUS[sk];
     let total=0, done=0;
-    Object.values(sub.sections).forEach(arr=>arr.forEach(t=>{
-      total++;
-      if(state.syllabus[t.id]) done++;
-    }));
+    Object.values(sub.sections).forEach(arr=>arr.forEach(t=>{ total++; if(state.syllabus[t.id]) done++; }));
     return {sk, label:sub.label, icon:sub.icon, total, done, pct:total?Math.round(done/total*100):0};
   });
 
@@ -396,17 +371,14 @@ function renderSyllabus(){
   const borderMap = {math:'border-amber-400/30',phys:'border-blue-400/30',chem:'border-green-400/30',bio:'border-pink-400/30'};
 
   let html = `
-  <!-- subject filter pills -->
   <div class="flex gap-1.5 mb-3 overflow-x-auto pb-1">
     <button onclick="syllabusFilter='all';renderSyllabus()" class="flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold transition-all ${syllabusFilter==='all'?'bg-violet-600 text-white':'bg-gray-800 text-gray-400'}">সব</button>
-    ${subjects.map(sk=>`<button onclick="syllabusFilter='${sk}';renderSyllabus()" class="flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold transition-all ${syllabusFilter===sk?bgMap[sk]+' '+colorMap[sk]:' bg-gray-800 text-gray-400'}">${SYLLABUS[sk].icon} ${SYLLABUS[sk].label}</button>`).join('')}
+    ${subjects.map(sk=>`<button onclick="syllabusFilter='${sk}';renderSyllabus()" class="flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold transition-all ${syllabusFilter===sk?bgMap[sk]+' '+colorMap[sk]:'bg-gray-800 text-gray-400'}">${SYLLABUS[sk].icon} ${SYLLABUS[sk].label}</button>`).join('')}
   </div>
-  <!-- star filter -->
   <div class="flex gap-1.5 mb-3">
     ${[0,3,2,1].map(n=>`<button onclick="syllabusStarFilter=${n};renderSyllabus()" class="flex-shrink-0 px-2.5 py-1 rounded-full text-xs font-semibold transition-all ${syllabusStarFilter===n?'bg-amber-500/20 text-amber-400 border border-amber-400/40':'bg-gray-800 text-gray-500'}">${n===0?'সব priority':n===3?'⭐⭐⭐':n===2?'⭐⭐':'⭐'}</button>`).join('')}
   </div>`;
 
-  // overview cards (show only when no filter)
   if(syllabusFilter==='all' && syllabusStarFilter===0){
     html += `<div class="grid grid-cols-2 gap-2 mb-3">`;
     overview.forEach(o=>{
@@ -416,7 +388,7 @@ function renderSyllabus(){
         <div class="text-sm font-semibold ${colorMap[o.sk]}">${o.label}</div>
         <div class="text-xs text-gray-500 mt-0.5">${o.done}/${o.total} topic</div>
         <div class="h-1 bg-gray-800 rounded-full mt-2 overflow-hidden">
-          <div class="h-full rounded-full transition-all" style="width:${o.pct}%;background:currentColor" class="${colorMap[o.sk]}"></div>
+          <div class="h-full rounded-full transition-all ${colorMap[o.sk].replace('text-','bg-')}" style="width:${o.pct}%"></div>
         </div>
         <div class="text-xs mt-1 ${colorMap[o.sk]}">${o.pct}%</div>
       </div>`;
@@ -424,18 +396,15 @@ function renderSyllabus(){
     html += `</div>`;
   }
 
-  // topic lists
   subjects.forEach(sk=>{
     if(syllabusFilter!=='all' && syllabusFilter!==sk) return;
     const sub = SYLLABUS[sk];
     Object.entries(sub.sections).forEach(([secName, topics])=>{
       const filtered = topics.filter(t=> syllabusStarFilter===0 || t.stars===syllabusStarFilter);
       if(!filtered.length) return;
-
       html += `<div class="mb-3">
         <div class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2 px-1">${sub.icon} ${sub.label} — ${secName}</div>
         <div class="space-y-1.5">`;
-
       filtered.forEach(t=>{
         const done = !!state.syllabus[t.id];
         const starCls = t.stars===3?'star-3':t.stars===2?'star-2':'star-1';
@@ -454,7 +423,6 @@ function renderSyllabus(){
           </div>
         </div>`;
       });
-
       html += `</div></div>`;
     });
   });
@@ -537,10 +505,11 @@ function renderRules(){
 }
 
 // ═══════════════════════════════════════════════════════
-// TAB
+// TAB — hash routing for PWA shortcuts
 // ═══════════════════════════════════════════════════════
 function setTab(t){
   activeTab=t;
+  location.hash = t;
   document.querySelectorAll('.page').forEach(el=>el.classList.add('hidden'));
   document.getElementById('page-'+t).classList.remove('hidden');
   document.querySelectorAll('[id^=tab-]').forEach(el=>el.classList.remove('tab-active'));
@@ -549,11 +518,33 @@ function setTab(t){
 function renderActive(){ renderToday();renderSyllabus();renderWeek();renderPhase();renderRules(); }
 
 // ═══════════════════════════════════════════════════════
+// SERVICE WORKER REGISTRATION
+// ═══════════════════════════════════════════════════════
+if('serviceWorker' in navigator){
+  window.addEventListener('load', ()=>{
+    navigator.serviceWorker.register('./sw.js')
+      .then(r => console.log('SW registered:', r.scope))
+      .catch(e => console.log('SW error:', e));
+  });
+}
+
+// ═══════════════════════════════════════════════════════
 // BOOT
 // ═══════════════════════════════════════════════════════
 loadLocal();
 renderActive();
-initDB();
+
+// Hash routing — for PWA shortcuts
+const validTabs = ['today','syllabus','week','phase','rules'];
+const hashTab = location.hash.replace('#','');
+if(validTabs.includes(hashTab)) setTab(hashTab);
+else setTab('today');
+
+window.addEventListener('hashchange', ()=>{
+  const t = location.hash.replace('#','');
+  if(validTabs.includes(t)) setTab(t);
+});
+
 setInterval(()=>{ renderToday(); }, 60000);
 </script>
 </body>
