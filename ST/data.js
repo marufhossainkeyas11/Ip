@@ -1,4 +1,3 @@
-```javascript
 // ═══════════════════════════════════════════════════════
 // STATE — localStorage with date-keyed daily schedule
 // ═══════════════════════════════════════════════════════
@@ -467,4 +466,3 @@ document.addEventListener('visibilitychange', () => {
 });
 
 setInterval(() => { renderToday(); }, 60000);
-```
