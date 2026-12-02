@@ -9,12 +9,13 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Study">
 <meta name="description" content="HSC পড়ার রুটিন, সিলেবাস ও প্রগতি ট্র্যাকার">
-<link rel="manifest" href="./manifest.json">
-<link rel="apple-touch-icon" href="./icon.svg">
-<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <title>Study Tracker — HSC BD</title>
 <script src="https://cdn.tailwindcss.com/3.4.17"></script>
-<link rel="stylesheet" href="./styles.css">
+<script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+<link rel="stylesheet" href="styles.css">
 </head>
 <body class="text-gray-100 min-h-screen">
 
@@ -22,7 +23,7 @@
 <div class="sticky top-0 z-50 bg-[#0a0a0f]/95 backdrop-blur border-b border-gray-800">
   <div class="flex items-center justify-between px-4 py-3">
     <div class="flex items-center gap-2">
-      <span class="text-xl">📚</span>
+      <i data-lucide="book-open-check" class="w-5 h-5 text-violet-400"></i>
       <span class="font-bold text-lg">Study Tracker</span>
       <span class="text-[10px] px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-300 font-semibold">HSC BD</span>
     </div>
@@ -33,11 +34,21 @@
   </div>
   <!-- Tab bar -->
   <div class="flex gap-1.5 px-3 pb-2.5 overflow-x-auto">
-    <button onclick="setTab('today')" id="tab-today" class="tab-active flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold bg-gray-800 text-gray-400 transition-all">আজকের রুটিন</button>
-    <button onclick="setTab('syllabus')" id="tab-syllabus" class="flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold bg-gray-800 text-gray-400 transition-all">সিলেবাস</button>
-    <button onclick="setTab('week')" id="tab-week" class="flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold bg-gray-800 text-gray-400 transition-all">সাপ্তাহিক</button>
-    <button onclick="setTab('phase')" id="tab-phase" class="flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold bg-gray-800 text-gray-400 transition-all">ফেজ</button>
-    <button onclick="setTab('rules')" id="tab-rules" class="flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold bg-gray-800 text-gray-400 transition-all">নিয়ম</button>
+    <button onclick="setTab('today')" id="tab-today" class="tab-active flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold bg-gray-800 text-gray-400 transition-all inline-flex items-center gap-1.5">
+      <i data-lucide="calendar-clock" class="w-3.5 h-3.5"></i>আজকের রুটিন
+    </button>
+    <button onclick="setTab('syllabus')" id="tab-syllabus" class="flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold bg-gray-800 text-gray-400 transition-all inline-flex items-center gap-1.5">
+      <i data-lucide="book-marked" class="w-3.5 h-3.5"></i>সিলেবাস
+    </button>
+    <button onclick="setTab('week')" id="tab-week" class="flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold bg-gray-800 text-gray-400 transition-all inline-flex items-center gap-1.5">
+      <i data-lucide="calendar-days" class="w-3.5 h-3.5"></i>সাপ্তাহিক
+    </button>
+    <button onclick="setTab('phase')" id="tab-phase" class="flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold bg-gray-800 text-gray-400 transition-all inline-flex items-center gap-1.5">
+      <i data-lucide="layers" class="w-3.5 h-3.5"></i>ফেজ
+    </button>
+    <button onclick="setTab('rules')" id="tab-rules" class="flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold bg-gray-800 text-gray-400 transition-all inline-flex items-center gap-1.5">
+      <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>নিয়ম
+    </button>
   </div>
 </div>
 
@@ -49,8 +60,7 @@
 <div id="page-rules" class="page hidden px-3 pt-3 pb-safe max-w-2xl mx-auto"></div>
 
 <!-- Separated Data & App Logic -->
-<script src="./data.js"></script>
-<script src="./app.js"></script>
-  
+<script src="data.js"></script>
+<script src="app.js"></script>
 </body>
 </html>
