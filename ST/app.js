@@ -1,12 +1,13 @@
 // ═══════════════════════════════════════════════════════
 // STATE — localStorage with date-keyed daily schedule,
-// notification preferences, and focus timer state
+// smart notification preferences, and focus timer state
 // ═══════════════════════════════════════════════════════
 const DEFAULT_NOTIF_PREFS = {
   enabled: false,
-  sessionStart: true,
-  preAlert: true,        // ৫ মিনিট আগে রিমাইন্ডার
-  sessionEnd: true,      // সেশন শেষে চেক-ইন
+  sessionStart: true,    // সেশন শুরু (সাপ্তাহিক টপিকসহ)
+  preAlert: true,        // ৫ মিনিট আগে প্রি-রিমাইন্ডার
+  smartNudge: true,      // ১৫ মি. পর ফোকাস নাজ + অর্ধেক সময় চেক-ইন + ব্যাকলগ রিমাইন্ডার
+  dailyBriefing: true,   // সকালের ব্রিফিং ও রাতের সামারি (পরদিনের টপিকসহ)
   liveTimerNotif: true,  // ক্রোম নোটিফিকেশন বারে লাইভ টাইমার
   soundVibrate: true,    // সাউন্ড ও ভাইব্রেশন
   panelOpen: false,
@@ -16,16 +17,16 @@ let state = {
   daily: {},
   syllabus: {},
   notif: { ...DEFAULT_NOTIF_PREFS },
-  sentNotifs: {},        // { 'YYYY-MM-DD': { 'start-s2': true, ... } }
+  sentNotifs: {},
 };
 
 let timerState = {
   running: false,
-  mode: 'session',       // 'session' | 'custom'
+  mode: 'session',
   label: 'ফোকাস টাইমার',
   totalSec: 25 * 60,
   remainingSec: 25 * 60,
-  endAt: null,           // timestamp (ms) so timer stays exact even in background tab
+  endAt: null,
   lastNotifMin: -1,
 };
 
@@ -34,8 +35,31 @@ let syllabusFilter = 'all';
 let syllabusStarFilter = 0;
 let swReg = null;
 let wakeLockSentinel = null;
-let lastScheduleNotifCheck = 0;
+let lastSmartEngineRun = 0;
 
+// ═══════════════════════════════════════════════════════
+// LUCIDE ICON HELPERS
+// ═══════════════════════════════════════════════════════
+function ico(name, cls = 'w-4 h-4') {
+  return `<i data-lucide="${name}" class="${cls} inline-block shrink-0"></i>`;
+}
+
+function renderStars(count) {
+  const starCls = count === 3 ? 'star-3' : count === 2 ? 'star-2' : 'star-1';
+  let out = `<span class="inline-flex items-center gap-0.5 ${starCls}">`;
+  for (let i = 0; i < count; i++) out += ico('star', 'w-3 h-3 fill-current');
+  return out + '</span>';
+}
+
+function refreshIcons() {
+  if (typeof lucide !== 'undefined' && typeof lucide.createIcons === 'function') {
+    lucide.createIcons();
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+// STORAGE
+// ═══════════════════════════════════════════════════════
 function todayKey() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -98,15 +122,15 @@ function saveLocal() {
 }
 
 function saveTimerState() {
-  try {
-    localStorage.setItem('study_timer', JSON.stringify(timerState));
-  } catch (e) {}
+  try { localStorage.setItem('study_timer', JSON.stringify(timerState)); } catch (e) {}
 }
 
 // ═══════════════════════════════════════════════════════
-// HELPERS
+// TIME, SCHEDULE & CONTEXT HELPERS
 // ═══════════════════════════════════════════════════════
 const BN_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+const STUDY_SUBJS = ['math', 'phys', 'chem', 'bio', 'any'];
+
 function toBn(val) {
   return String(val).replace(/\d/g, d => BN_DIGITS[d]);
 }
@@ -120,6 +144,14 @@ function blockDurationMin(b) {
   const s = toMin(b.time);
   const e = toMin(b.end);
   return e > s ? e - s : (1440 - s + e);
+}
+
+function isStudyBlock(b) {
+  return b && STUDY_SUBJS.includes(b.subj);
+}
+
+function isSleepBlock(b) {
+  return !!(b && (b.sleep || b.title.includes('ঘুম') && blockDurationMin(b) >= 300));
 }
 
 function fmtRange(s, e) {
@@ -165,8 +197,10 @@ function nowStr12() {
   return `${h}:${m} ${suf}`;
 }
 
-function bnDay() {
-  return ['রবি', 'সোম', 'মঙ্গল', 'বুধ', 'বৃহঃ', 'শুক্র', 'শনি'][new Date().getDay()];
+function bnDay(offsetDays = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  return ['রবি', 'সোম', 'মঙ্গল', 'বুধ', 'বৃহঃ', 'শুক্র', 'শনি'][d.getDay()];
 }
 
 function bnDateStr() {
@@ -174,6 +208,33 @@ function bnDateStr() {
   const days = ['রবিবার', 'সোমবার', 'মঙ্গলবার', 'বুধবার', 'বৃহস্পতিবার', 'শুক্রবার', 'শনিবার'];
   const months = ['জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর'];
   return `${days[d.getDay()]}, ${toBn(d.getDate())} ${months[d.getMonth()]}`;
+}
+
+function getWeekRow(offsetDays = 0) {
+  const day = bnDay(offsetDays);
+  return WEEK_DATA.find(r => r.day === day) || WEEK_DATA[0];
+}
+
+// Smart topic lookup: matches block subject to today's WEEK_DATA + pending High-Priority syllabus chapters
+function getSmartTopicForBlock(block) {
+  if (!block || !isStudyBlock(block)) return '';
+  const row = getWeekRow(0);
+  if (block.subj === 'any') {
+    return row.friday ? 'সাপ্তাহিক রিভিশন ও বোর্ড প্রশ্ন' : `আজকের টপিক: ${row.math}, ${row.phys}`;
+  }
+  const weekTopic = row[block.subj] || '';
+  const sub = SYLLABUS[block.subj];
+  let nextHotChapter = '';
+  if (sub) {
+    const allTopics = Object.values(sub.sections).flat();
+    const pending3 = allTopics.find(t => t.stars === 3 && !state.syllabus[t.id]);
+    const pendingAny = pending3 || allTopics.find(t => !state.syllabus[t.id]);
+    if (pendingAny) nextHotChapter = pendingAny.name;
+  }
+  if (weekTopic && nextHotChapter && !weekTopic.includes(nextHotChapter)) {
+    return `${weekTopic} · বাকি টার্গেট: ${nextHotChapter}`;
+  }
+  return weekTopic || nextHotChapter || block.sub;
 }
 
 function getCurrentBlock() {
@@ -190,6 +251,15 @@ function getCurrentBlock() {
   return -1;
 }
 
+function getCurrentBlockElapsedMin(block) {
+  if (!block) return 0;
+  const now = nowMin();
+  const s = toMin(block.time);
+  const e = toMin(block.end);
+  if (e > s) return Math.max(0, now - s);
+  return now >= s ? now - s : (1440 - s + now);
+}
+
 function getCurrentBlockRemainingSec(block) {
   if (!block) return 0;
   const nowS = nowSecOfDay();
@@ -197,6 +267,33 @@ function getCurrentBlockRemainingSec(block) {
   const e = toMin(block.end) * 60;
   if (e > s) return Math.max(0, e - nowS);
   return nowS >= s ? (86400 - nowS + e) : Math.max(0, e - nowS);
+}
+
+function getTodayStats() {
+  const todayMap = getTodaySchedule();
+  const curIdx = getCurrentBlock();
+  let doneC = 0, studyDoneMin = 0, studyTargetMin = 0;
+  const missedPastStudy = [];
+
+  SCHEDULE.forEach((b, i) => {
+    const dur = blockDurationMin(b);
+    if (isStudyBlock(b)) studyTargetMin += dur;
+    if (todayMap[b.id]) {
+      doneC++;
+      if (isStudyBlock(b)) studyDoneMin += dur;
+    } else if (isStudyBlock(b) && curIdx > i && !isSleepBlock(SCHEDULE[curIdx])) {
+      missedPastStudy.push(b);
+    }
+  });
+
+  return {
+    doneC,
+    total: SCHEDULE.length,
+    pct: Math.round((doneC / SCHEDULE.length) * 100),
+    studyDoneMin,
+    studyTargetMin,
+    missedPastStudy,
+  };
 }
 
 function subjCls(s) {
@@ -222,7 +319,7 @@ function subjLabel(s) {
 }
 
 // ═══════════════════════════════════════════════════════
-// CHROME NOTIFICATIONS ENGINE + SOUND + BADGE + WAKE LOCK
+// SMART CHROME NOTIFICATIONS ENGINE
 // ═══════════════════════════════════════════════════════
 function isNotifSupported() {
   return typeof Notification !== 'undefined';
@@ -239,36 +336,35 @@ function playChime(type = 'done') {
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
     const notes = type === 'done'
-      ? [523.25, 659.25, 783.99]   // C5 -> E5 -> G5
-      : [440, 554.37];             // A4 -> C#5
+      ? [523.25, 659.25, 783.99]
+      : type === 'nudge'
+        ? [392.00, 493.88]
+        : [440, 554.37];
     notes.forEach((freq, idx) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
       osc.frequency.value = freq;
       gain.gain.setValueAtTime(0.001, ctx.currentTime + idx * 0.14);
-      gain.gain.exponentialRampToValueAtTime(0.16, ctx.currentTime + idx * 0.14 + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.14 + 0.35);
+      gain.gain.exponentialRampToValueAtTime(0.15, ctx.currentTime + idx * 0.14 + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.14 + 0.34);
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start(ctx.currentTime + idx * 0.14);
-      osc.stop(ctx.currentTime + idx * 0.14 + 0.36);
+      osc.stop(ctx.currentTime + idx * 0.14 + 0.35);
     });
   } catch (e) {}
 }
 
 function vibrateDevice(pattern = [200, 100, 200]) {
   if (!state.notif.soundVibrate) return;
-  try {
-    if (navigator.vibrate) navigator.vibrate(pattern);
-  } catch (e) {}
+  try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) {}
 }
 
 function updateAppBadge() {
   if (!('setAppBadge' in navigator)) return;
   const todayMap = getTodaySchedule();
-  const studySubjs = ['math', 'phys', 'chem', 'bio', 'any'];
-  const remaining = SCHEDULE.filter(b => studySubjs.includes(b.subj) && !todayMap[b.id]).length;
+  const remaining = SCHEDULE.filter(b => isStudyBlock(b) && !todayMap[b.id]).length;
   try {
     if (remaining > 0) navigator.setAppBadge(remaining).catch(() => {});
     else if ('clearAppBadge' in navigator) navigator.clearAppBadge().catch(() => {});
@@ -308,19 +404,17 @@ async function sendChromeNotification(title, opts = {}) {
     baseOptions.vibrate = opts.vibrate;
   }
 
-  // Prefer ServiceWorkerRegistration.showNotification (required on Android Chrome + supports action buttons)
   try {
     const reg = swReg || (navigator.serviceWorker ? await navigator.serviceWorker.ready : null);
     if (reg && typeof reg.showNotification === 'function') {
       if (Array.isArray(opts.actions) && opts.actions.length) {
-        baseOptions.actions = opts.actions.slice(0, 2); // Chrome supports max 2 actions
+        baseOptions.actions = opts.actions.slice(0, 2);
       }
       await reg.showNotification(title, baseOptions);
       return true;
     }
   } catch (e) {}
 
-  // Fallback for Desktop Chrome without active SW
   try {
     const n = new Notification(title, {
       body: baseOptions.body,
@@ -329,10 +423,7 @@ async function sendChromeNotification(title, opts = {}) {
       silent: baseOptions.silent,
       requireInteraction: baseOptions.requireInteraction,
     });
-    n.onclick = () => {
-      window.focus();
-      n.close();
-    };
+    n.onclick = () => { window.focus(); n.close(); };
     return true;
   } catch (e) {
     return false;
@@ -359,11 +450,12 @@ async function enableNotifications() {
     saveLocal();
     playChime('ping');
     vibrateDevice([150, 80, 150]);
-    await sendChromeNotification('🔔 Study Tracker নোটিফিকেশন চালু!', {
-      body: 'এখন থেকে সেশন শুরু, ৫ মিনিট আগে রিমাইন্ডার ও লাইভ টাইমার ক্রোম নোটিফিকেশনে পাবে।',
+    const row = getWeekRow(0);
+    await sendChromeNotification('স্মার্ট নোটিফিকেশন চালু হয়েছে', {
+      body: `আজ ${bnDay(0)}বার — Math: ${row.math}, Physics: ${row.phys}। ঘুমের সময়ে অটো সাইলেন্ট থাকবে।`,
       tag: 'study-welcome',
       vibrate: [150, 80, 150],
-      actions: [{ action: 'open', title: '📚 রুটিন দেখো' }],
+      actions: [{ action: 'open', title: 'রুটিন দেখো' }],
     });
   } else {
     state.notif.enabled = false;
@@ -398,95 +490,238 @@ async function sendTestNotification() {
     return;
   }
   const idx = getCurrentBlock();
-  const cur = idx >= 0 ? SCHEDULE[idx] : SCHEDULE[2];
+  const cur = idx >= 0 ? SCHEDULE[idx] : SCHEDULE[1];
+  const smartTopic = getSmartTopicForBlock(cur);
   playChime('ping');
   vibrateDevice([180, 90, 180]);
-  await sendChromeNotification(`📚 টেস্ট: ${cur.title}`, {
-    body: `${fmtRange(cur.time, cur.end)} · ${cur.sub}`,
+  await sendChromeNotification(`স্মার্ট টেস্ট: ${cur.title}`, {
+    body: `${fmtRange(cur.time, cur.end)} · ${smartTopic || cur.sub}`,
     tag: 'study-test',
     requireInteraction: true,
     vibrate: [180, 90, 180],
     data: { blockId: cur.id },
     actions: [
-      { action: 'mark-done', title: '✅ শেষ করেছি' },
-      { action: 'snooze-5', title: '⏰ +৫ মি. স্নুজ' },
+      { action: 'start-session-timer', title: 'টাইমার চালু' },
+      { action: 'mark-done', title: 'শেষ করেছি' },
     ],
   });
 }
 
-// Check schedule transitions, 5-min pre-alerts, and end-of-session check-ins
-function checkScheduleNotifications() {
+// ── Automated Notification Intelligence Engine ──────────
+// Window-based (never misses alerts if tab sleeps), context-aware
+// with WEEK_DATA + SYLLABUS + backlog + halfway check + sleep DND
+function runSmartNotificationEngine() {
   if (!state.notif.enabled || getNotifPermission() !== 'granted') return;
   const nowMs = Date.now();
-  if (nowMs - lastScheduleNotifCheck < 15000) return;
-  lastScheduleNotifCheck = nowMs;
+  if (nowMs - lastSmartEngineRun < 15000) return;
+  lastSmartEngineRun = nowMs;
+
+  const curIdx = getCurrentBlock();
+  if (curIdx < 0) return;
+  const curBlock = SCHEDULE[curIdx];
+
+  // Auto DND during sleep block
+  if (isSleepBlock(curBlock)) return;
 
   const sent = getTodaySentNotifs();
   const todayMap = getTodaySchedule();
-  const curMin = nowMin();
+  const stats = getTodayStats();
+  const elapsedMin = getCurrentBlockElapsedMin(curBlock);
+  const remMin = Math.ceil(getCurrentBlockRemainingSec(curBlock) / 60);
+  const durMin = blockDurationMin(curBlock);
+  const nextBlock = SCHEDULE[(curIdx + 1) % SCHEDULE.length];
 
-  SCHEDULE.forEach((b, i) => {
-    const startM = toMin(b.time);
-    const endM = toMin(b.end);
+  // 1. Morning Briefing (during first wake-up slot, once per day)
+  if (state.notif.dailyBriefing && curIdx === 0 && !sent['brief-morning']) {
+    sent['brief-morning'] = true;
+    saveLocal();
+    const row = getWeekRow(0);
+    const hrs = (stats.studyTargetMin / 60).toFixed(1);
+    sendChromeNotification(`সুপ্রভাত! আজকের টার্গেট ${toBn(hrs)} ঘণ্টা`, {
+      body: row.friday
+        ? 'আজ শুক্রবার — নতুন কিছু না, শুধু রিভিশন ও বোর্ড প্রশ্ন সলভ।'
+        : `Math: ${row.math} · Phys: ${row.phys} · Chem: ${row.chem}`,
+      tag: 'study-morning-brief',
+      vibrate: [150, 80, 150],
+      actions: [{ action: 'open', title: 'রুটিন দেখো' }],
+    });
+    return;
+  }
 
-    // 1. Pre-alert: 5 minutes before block starts
-    const preM = (startM - 5 + 1440) % 1440;
-    if (state.notif.preAlert && curMin === preM && !sent['pre-' + b.id]) {
-      sent['pre-' + b.id] = true;
-      saveLocal();
-      playChime('ping');
-      sendChromeNotification(`⏳ ৫ মিনিট পর: ${b.title}`, {
-        body: `${fmtRange(b.time, b.end)} — ${b.sub}`,
-        tag: `study-pre-${b.id}`,
-        vibrate: [150, 80, 150],
-        data: { blockId: b.id },
-        actions: [{ action: 'open', title: '📖 প্রস্তুত হও' }],
-      });
-    }
+  // 2. Night Summary & Tomorrow Preview (during Plan slot)
+  if (state.notif.dailyBriefing && curBlock.title.includes('Plan') && !sent['brief-night']) {
+    sent['brief-night'] = true;
+    saveLocal();
+    const doneHrs = (stats.studyDoneMin / 60).toFixed(1);
+    const targetHrs = (stats.studyTargetMin / 60).toFixed(1);
+    const tmr = getWeekRow(1);
+    const backlogNote = stats.missedPastStudy.length
+      ? `বাকি ছিল ${toBn(stats.missedPastStudy.length)}টি সেশন। `
+      : 'সব সেশন কমপ্লিট! ';
+    sendChromeNotification(`আজকের সামারি: ${toBn(doneHrs)}/${toBn(targetHrs)} ঘণ্টা`, {
+      body: `${backlogNote}আগামীকাল (${tmr.day}বার): ${tmr.math}, ${tmr.phys}।`,
+      tag: 'study-night-brief',
+      requireInteraction: true,
+      vibrate: [150, 100, 150],
+      actions: [{ action: 'open', title: 'প্ল্যান লেখো' }],
+    });
+    return;
+  }
 
-    // 2. Session Start alert
-    if (state.notif.sessionStart && curMin === startM && !sent['start-' + b.id]) {
-      sent['start-' + b.id] = true;
-      saveLocal();
-      playChime('ping');
-      vibrateDevice([200, 100, 200]);
-      sendChromeNotification(`🚀 শুরু হলো: ${b.title}`, {
-        body: `${fmtRange(b.time, b.end)} · ${b.sub}`,
-        tag: `study-start-${b.id}`,
-        requireInteraction: b.subj !== 'break',
+  // 3. Session Start Alert (smart 0–10 min catch-up window so sleeping tabs never miss it)
+  if (
+    state.notif.sessionStart &&
+    elapsedMin >= 0 &&
+    elapsedMin <= 10 &&
+    !todayMap[curBlock.id] &&
+    !sent['start-' + curBlock.id]
+  ) {
+    sent['start-' + curBlock.id] = true;
+    saveLocal();
+    const smartTopic = getSmartTopicForBlock(curBlock);
+    const isStudy = isStudyBlock(curBlock);
+    playChime('ping');
+    vibrateDevice([200, 100, 200]);
+
+    sendChromeNotification(
+      isStudy ? `শুরু হলো: ${curBlock.title}` : `ব্রেক: ${curBlock.title}`,
+      {
+        body: isStudy
+          ? `${fmtRange(curBlock.time, curBlock.end)} · ${smartTopic}`
+          : `${fmtRange(curBlock.time, curBlock.end)} · ${curBlock.sub}`,
+        tag: `study-start-${curBlock.id}`,
+        requireInteraction: isStudy,
         vibrate: [200, 100, 200],
-        data: { blockId: b.id },
-        actions: [
-          { action: 'start-session-timer', title: '⏱ টাইমার চালু' },
-          { action: 'snooze-5', title: '⏰ +৫ মি. স্নুজ' },
-        ],
-      });
-    }
+        data: { blockId: curBlock.id },
+        actions: isStudy
+          ? [
+              { action: 'start-session-timer', title: 'টাইমার চালু' },
+              { action: 'snooze-5', title: '+৫ মি. স্নুজ' },
+            ]
+          : [{ action: 'mark-done', title: 'মার্ক করো' }],
+      }
+    );
+    return;
+  }
 
-    // 3. Session End check-in (only for study blocks not yet marked done)
+  // 4. Smart Pre-Alert (5 min before next block, or 2 min before short break ends)
+  if (state.notif.preAlert && nextBlock && !isSleepBlock(nextBlock)) {
+    const preThreshold = (!isStudyBlock(curBlock) && durMin <= 15) ? 2 : 5;
+    if (remMin <= preThreshold && remMin > 0 && !sent['pre-' + nextBlock.id]) {
+      sent['pre-' + nextBlock.id] = true;
+      saveLocal();
+      const nextTopic = getSmartTopicForBlock(nextBlock);
+      playChime('ping');
+      sendChromeNotification(
+        isStudyBlock(nextBlock)
+          ? `${toBn(remMin)} মি. পর শুরু: ${nextBlock.title}`
+          : `${toBn(remMin)} মি. পর ব্রেক: ${nextBlock.title}`,
+        {
+          body: nextTopic || `${fmtRange(nextBlock.time, nextBlock.end)} · ${nextBlock.sub}`,
+          tag: `study-pre-${nextBlock.id}`,
+          vibrate: [140, 80, 140],
+          data: { blockId: nextBlock.id },
+          actions: [{ action: 'open', title: 'প্রস্তুত হও' }],
+        }
+      );
+      return;
+    }
+  }
+
+  // 5. Previous Study Session Unchecked Check-in (fires right after transition if user forgot to tick)
+  const prevIdx = curIdx > 0 ? curIdx - 1 : -1;
+  if (prevIdx >= 0) {
+    const prevBlock = SCHEDULE[prevIdx];
     if (
-      state.notif.sessionEnd &&
-      b.subj !== 'break' &&
-      curMin === endM &&
-      !todayMap[b.id] &&
-      !sent['end-' + b.id]
+      state.notif.smartNudge &&
+      isStudyBlock(prevBlock) &&
+      !todayMap[prevBlock.id] &&
+      elapsedMin <= 8 &&
+      !sent['end-' + prevBlock.id]
     ) {
-      sent['end-' + b.id] = true;
+      sent['end-' + prevBlock.id] = true;
       saveLocal();
       playChime('done');
-      sendChromeNotification(`✅ সময় শেষ: ${b.title}`, {
-        body: 'সেশনটা কি কমপ্লিট হয়েছে? নিচে ট্যাপ করে মার্ক করো।',
-        tag: `study-end-${b.id}`,
+      sendChromeNotification(`শেষ হয়েছে কি? ${prevBlock.title}`, {
+        body: 'সেশনটা শেষ হয়ে থাকলে নিচে ট্যাপ করে কমপ্লিট মার্ক করে দাও।',
+        tag: `study-end-${prevBlock.id}`,
         requireInteraction: true,
-        vibrate: [250, 100, 250],
-        data: { blockId: b.id },
+        vibrate: [220, 100, 220],
+        data: { blockId: prevBlock.id },
         actions: [
-          { action: 'mark-done', title: '✅ শেষ করেছি' },
-          { action: 'open', title: '📋 রুটিন দেখো' },
+          { action: 'mark-done', title: 'শেষ করেছি' },
+          { action: 'open', title: 'রুটিন দেখো' },
         ],
       });
+      return;
     }
-  });
+  }
+
+  // 6. Smart Focus Nudge: 15+ min into a study block, timer not running & not done
+  if (
+    state.notif.smartNudge &&
+    isStudyBlock(curBlock) &&
+    !todayMap[curBlock.id] &&
+    !timerState.running &&
+    elapsedMin >= 15 &&
+    remMin >= 15 &&
+    !sent['nudge-' + curBlock.id]
+  ) {
+    sent['nudge-' + curBlock.id] = true;
+    saveLocal();
+    playChime('nudge');
+    sendChromeNotification(`ফোকাস চেক: ${curBlock.title}`, {
+      body: `${toBn(elapsedMin)} মিনিট পার হয়ে গেছে, এখনো টাইমার চালু হয়নি। বাকি ${toBn(remMin)} মি. ফোকাস করো!`,
+      tag: `study-nudge-${curBlock.id}`,
+      vibrate: [150, 100, 150],
+      data: { blockId: curBlock.id },
+      actions: [
+        { action: 'start-session-timer', title: 'টাইমার চালু' },
+        { action: 'mark-done', title: 'হয়ে গেছে' },
+      ],
+    });
+    return;
+  }
+
+  // 7. Halfway Progress Check-in for long sessions (>= 90 min)
+  if (
+    state.notif.smartNudge &&
+    isStudyBlock(curBlock) &&
+    !todayMap[curBlock.id] &&
+    durMin >= 90 &&
+    elapsedMin >= Math.floor(durMin / 2) &&
+    elapsedMin <= Math.floor(durMin / 2) + 5 &&
+    !sent['half-' + curBlock.id]
+  ) {
+    sent['half-' + curBlock.id] = true;
+    saveLocal();
+    sendChromeNotification(`অর্ধেক শেষ: ${curBlock.title}`, {
+      body: `আর মাত্র ${toBn(remMin)} মিনিট বাকি — খাতায় প্র্যাকটিস চালিয়ে যাও।`,
+      tag: `study-half-${curBlock.id}`,
+      silent: true,
+      renotify: false,
+    });
+    return;
+  }
+
+  // 8. Smart Backlog Alert during Revision Session if 2+ study slots were missed today
+  if (
+    state.notif.smartNudge &&
+    curBlock.subj === 'any' &&
+    stats.missedPastStudy.length >= 2 &&
+    !sent['backlog-revision']
+  ) {
+    sent['backlog-revision'] = true;
+    saveLocal();
+    const names = stats.missedPastStudy.slice(0, 3).map(b => b.title).join(', ');
+    sendChromeNotification(`ব্যাকলগ রিমাইন্ডার (${toBn(stats.missedPastStudy.length)}টি সেশন)`, {
+      body: `আজকের বাকি থাকা সেশন: ${names}। এই রিভিশন সেশনে এগুলো কাভার করো।`,
+      tag: 'study-backlog',
+      requireInteraction: true,
+      vibrate: [180, 90, 180],
+      actions: [{ action: 'open', title: 'তালিকা দেখো' }],
+    });
+  }
 }
 
 // ═══════════════════════════════════════════════════════
@@ -526,17 +761,13 @@ function loadCurrentSessionToTimer(autoStart = false) {
 
 function startPauseTimer() {
   if (timerState.running) {
-    // Pause
     timerState.running = false;
     timerState.endAt = null;
     saveTimerState();
     requestWakeLock(false);
     closeTaggedNotification('study-live-timer');
   } else {
-    // Start / Resume
-    if (timerState.remainingSec <= 0) {
-      timerState.remainingSec = timerState.totalSec;
-    }
+    if (timerState.remainingSec <= 0) timerState.remainingSec = timerState.totalSec;
     timerState.running = true;
     timerState.endAt = Date.now() + timerState.remainingSec * 1000;
     timerState.lastNotifMin = -1;
@@ -566,20 +797,19 @@ function pushLiveTimerNotification(force = false) {
 
   const elapsed = timerState.totalSec - timerState.remainingSec;
   const pct = timerState.totalSec > 0 ? Math.round((elapsed / timerState.totalSec) * 100) : 0;
-  sendChromeNotification(`⏱ ${timerState.label} — বাকি ${toBn(remMin)} মি.`, {
-    body: `${makeTextBar(pct, 10)} · ফোকাস ধরে রাখো!`,
+  sendChromeNotification(`${timerState.label} — বাকি ${toBn(remMin)} মি.`, {
+    body: `${makeTextBar(pct, 10)} · ফোকাস ধরে রাখো`,
     tag: 'study-live-timer',
     silent: true,
     renotify: false,
     actions: [
-      { action: 'pause-timer', title: '⏸ পজ' },
-      { action: 'open', title: '📱 অ্যাপ খোলো' },
+      { action: 'pause-timer', title: 'পজ' },
+      { action: 'open', title: 'অ্যাপ খোলো' },
     ],
   });
 }
 
 function tickTimer() {
-  // Update live countdown UI in-place without re-rendering whole page every second
   const idx = getCurrentBlock();
   const block = idx >= 0 ? SCHEDULE[idx] : null;
   const curRemEl = document.getElementById('liveBlockCountdown');
@@ -602,7 +832,6 @@ function tickTimer() {
     if (left > 0) {
       pushLiveTimerNotification(false);
     } else {
-      // Timer finished!
       timerState.running = false;
       timerState.endAt = null;
       saveTimerState();
@@ -612,14 +841,14 @@ function tickTimer() {
       vibrateDevice([300, 120, 300, 120, 300]);
 
       if (state.notif.enabled && getNotifPermission() === 'granted') {
-        sendChromeNotification(`🎉 টাইমার শেষ: ${timerState.label}`, {
-          body: 'দারুণ! এখন ৫ মিনিট ব্রেক নাও অথবা পরের সেশন শুরু করো।',
+        sendChromeNotification(`টাইমার শেষ: ${timerState.label}`, {
+          body: 'সেশন সম্পন্ন। এখন ৫ মিনিট ব্রেক নাও অথবা পরের সেশন শুরু করো।',
           tag: 'study-timer-done',
           requireInteraction: true,
           vibrate: [300, 120, 300, 120, 300],
           actions: [
-            { action: 'start-break', title: '☕ ৫ মি. ব্রেক' },
-            { action: 'restart-timer', title: '🔁 আবার শুরু' },
+            { action: 'start-break', title: '৫ মি. ব্রেক' },
+            { action: 'restart-timer', title: 'আবার শুরু' },
           ],
         });
       }
@@ -627,10 +856,9 @@ function tickTimer() {
     }
   }
 
-  checkScheduleNotifications();
+  runSmartNotificationEngine();
 }
 
-// Handle actions triggered from Chrome Notification buttons (via SW postMessage or URL params)
 function handleNotificationAction(action, data = {}) {
   if (action === 'mark-done' && data.blockId) {
     const todayMap = getTodaySchedule();
@@ -681,46 +909,32 @@ function resetTodayProgress() {
 }
 
 // ═══════════════════════════════════════════════════════
-// RENDER TODAY (Stats + Focus Timer + Chrome Notif Panel + Routine)
+// RENDER TODAY
 // ═══════════════════════════════════════════════════════
 function renderToday() {
   const todayMap = getTodaySchedule();
   const nowIdx = getCurrentBlock();
   const curBlock = nowIdx >= 0 ? SCHEDULE[nowIdx] : null;
-  let doneC = 0;
-  let studyMin = 0;
-  let targetMin = 0;
-  const studySubjs = ['math', 'phys', 'chem', 'bio', 'any'];
-
-  SCHEDULE.forEach(b => {
-    const dur = blockDurationMin(b);
-    if (studySubjs.includes(b.subj)) targetMin += dur;
-    if (todayMap[b.id]) {
-      doneC++;
-      if (studySubjs.includes(b.subj)) studyMin += dur;
-    }
-  });
-
-  const total = SCHEDULE.length;
-  const pct = Math.round((doneC / total) * 100);
+  const stats = getTodayStats();
   const timerPct = timerState.totalSec > 0
     ? Math.min(100, Math.round(((timerState.totalSec - timerState.remainingSec) / timerState.totalSec) * 100))
     : 0;
   const perm = getNotifPermission();
   const notifActive = state.notif.enabled && perm === 'granted';
+  const curSmartTopic = curBlock && isStudyBlock(curBlock) ? getSmartTopicForBlock(curBlock) : '';
 
   let html = `
   <div class="grid grid-cols-3 gap-2 mb-3">
     <div class="bg-gray-900 rounded-xl p-3 text-center border border-gray-800/80">
-      <div class="text-2xl font-bold text-violet-400">${doneC}</div>
+      <div class="text-2xl font-bold text-violet-400">${stats.doneC}</div>
       <div class="text-xs text-gray-400 mt-0.5">শেষ</div>
     </div>
     <div class="bg-gray-900 rounded-xl p-3 text-center border border-gray-800/80">
-      <div class="text-2xl font-bold text-amber-400">${total - doneC}</div>
+      <div class="text-2xl font-bold text-amber-400">${stats.total - stats.doneC}</div>
       <div class="text-xs text-gray-400 mt-0.5">বাকি</div>
     </div>
     <div class="bg-gray-900 rounded-xl p-3 text-center border border-gray-800/80">
-      <div class="text-xl font-bold text-green-400">${(studyMin / 60).toFixed(1)}<span class="text-xs text-gray-500 font-normal">/${(targetMin / 60).toFixed(1)}h</span></div>
+      <div class="text-xl font-bold text-green-400">${(stats.studyDoneMin / 60).toFixed(1)}<span class="text-xs text-gray-500 font-normal">/${(stats.studyTargetMin / 60).toFixed(1)}h</span></div>
       <div class="text-xs text-gray-400 mt-0.5">পড়াশোনা</div>
     </div>
   </div>
@@ -729,10 +943,10 @@ function renderToday() {
   <div class="bg-gray-900 rounded-xl px-4 py-3 mb-3 border border-gray-800/80">
     <div class="flex justify-between text-xs mb-2">
       <span class="text-gray-300 font-medium">${bnDateStr()}</span>
-      <span class="text-violet-400 font-bold">${pct}%</span>
+      <span class="text-violet-400 font-bold">${stats.pct}%</span>
     </div>
     <div class="h-1.5 bg-gray-800 rounded-full overflow-hidden">
-      <div class="h-full bg-violet-500 rounded-full transition-all duration-500" style="width:${pct}%"></div>
+      <div class="h-full bg-violet-500 rounded-full transition-all duration-500" style="width:${stats.pct}%"></div>
     </div>
     <div class="flex items-center justify-between mt-2 text-xs text-gray-400 gap-2 flex-wrap">
       <div class="flex items-center gap-1.5">
@@ -740,27 +954,30 @@ function renderToday() {
         <span>এখন ${nowStr12()}</span>
         ${curBlock ? `<span class="text-violet-300 font-medium">· <span id="liveBlockCountdown">বাকি ${fmtClock(getCurrentBlockRemainingSec(curBlock))}</span></span>` : ''}
       </div>
-      <span class="text-gray-500 text-[11px]">${APP_CONFIG.sunriseNote}</span>
+      <span class="text-gray-500 text-[11px] inline-flex items-center gap-1">${ico('sunrise', 'w-3.5 h-3.5 text-amber-400/80')} ${APP_CONFIG.sunriseNote}</span>
     </div>
+    ${curSmartTopic ? `<div class="mt-2 pt-2 border-t border-gray-800/80 text-[11px] text-violet-300 flex items-center gap-1.5">${ico('sparkles', 'w-3.5 h-3.5 shrink-0')}<span class="truncate">এখনকার ফোকাস: ${curSmartTopic}</span></div>` : ''}
   </div>
 
-  <!-- Focus Timer & Chrome Notification Control Card -->
+  <!-- Focus Timer & Smart Chrome Notification Control Card -->
   <div class="bg-gray-900 rounded-xl p-3.5 mb-3 border border-violet-500/30">
     <div class="flex items-center justify-between gap-2 mb-2.5">
       <div class="min-w-0">
         <div class="text-xs text-violet-300 font-semibold flex items-center gap-1.5">
-          <span>⏱</span>
+          ${ico('timer', 'w-3.5 h-3.5 text-violet-400')}
           <span class="truncate">${timerState.label}</span>
         </div>
         <div id="focusTimerClock" class="text-2xl font-black tracking-wider text-white mt-0.5 font-mono">${fmtClock(timerState.remainingSec)}</div>
       </div>
       <div class="flex items-center gap-1.5 flex-shrink-0">
-        <button onclick="startPauseTimer()" class="px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${timerState.running ? 'bg-amber-500 text-black' : 'bg-violet-600 text-white'}">
-          ${timerState.running ? '⏸ পজ' : '▶ শুরু'}
+        <button onclick="startPauseTimer()" class="px-3.5 py-2 rounded-xl text-xs font-bold transition-all inline-flex items-center gap-1.5 ${timerState.running ? 'bg-amber-500 text-black' : 'bg-violet-600 text-white'}">
+          ${timerState.running ? ico('pause', 'w-3.5 h-3.5') + 'পজ' : ico('play', 'w-3.5 h-3.5') + 'শুরু'}
         </button>
-        <button onclick="resetTimer()" class="px-2.5 py-2 rounded-xl text-xs font-semibold bg-gray-800 text-gray-300">↺</button>
-        <button onclick="toggleNotifPanel()" class="px-2.5 py-2 rounded-xl text-xs font-semibold border transition-all ${notifActive ? 'bg-green-500/15 text-green-300 border-green-500/40' : 'bg-gray-800 text-gray-400 border-gray-700'}" title="Chrome Notification Settings">
-          🔔${notifActive ? '' : '!'}
+        <button onclick="resetTimer()" class="p-2 rounded-xl bg-gray-800 text-gray-300 inline-flex items-center justify-center" title="রিসেট">
+          ${ico('rotate-ccw', 'w-4 h-4')}
+        </button>
+        <button onclick="toggleNotifPanel()" class="p-2 rounded-xl border transition-all inline-flex items-center justify-center ${notifActive ? 'bg-green-500/15 text-green-300 border-green-500/40' : 'bg-gray-800 text-gray-400 border-gray-700'}" title="Smart Notification Settings">
+          ${notifActive ? ico('bell-ring', 'w-4 h-4') : ico('bell-off', 'w-4 h-4')}
         </button>
       </div>
     </div>
@@ -769,9 +986,10 @@ function renderToday() {
       <div id="focusTimerBar" class="h-full bg-gradient-to-r from-violet-500 to-green-400 transition-all duration-300" style="width:${timerPct}%"></div>
     </div>
 
-    <!-- Quick Presets -->
     <div class="flex gap-1.5 overflow-x-auto pb-0.5">
-      <button onclick="loadCurrentSessionToTimer(false)" class="flex-shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-violet-500/20 text-violet-300 border border-violet-500/30">📌 বর্তমান সেশন</button>
+      <button onclick="loadCurrentSessionToTimer(false)" class="flex-shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-violet-500/20 text-violet-300 border border-violet-500/30 inline-flex items-center gap-1">
+        ${ico('crosshair', 'w-3 h-3')}বর্তমান সেশন
+      </button>
       <button onclick="setTimerPreset(25,'পোমোডোরো (২৫ মি.)')" class="flex-shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-gray-800 text-gray-300">২৫ মি.</button>
       <button onclick="setTimerPreset(50,'ডিপ ফোকাস (৫০ মি.)')" class="flex-shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-gray-800 text-gray-300">৫০ মি.</button>
       <button onclick="setTimerPreset(15,'দ্রুত রিভিশন (১৫ মি.)')" class="flex-shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-gray-800 text-gray-300">১৫ মি.</button>
@@ -782,21 +1000,22 @@ function renderToday() {
     <div class="mt-3 pt-3 border-t border-gray-800 space-y-2 fade-in">
       <div class="flex items-center justify-between">
         <div>
-          <div class="text-xs font-bold text-gray-200">Chrome Notifications</div>
-          <div class="text-[11px] text-gray-500">স্ট্যাটাস: ${perm === 'granted' ? (state.notif.enabled ? 'চালু আছে' : 'পারমিশন আছে (বন্ধ)') : perm === 'denied' ? 'ব্লক করা (Site Settings থেকে Allow করো)' : perm === 'unsupported' ? 'সাপোর্ট নেই' : 'অনুমতি দেওয়া হয়নি'}</div>
+          <div class="text-xs font-bold text-gray-200 flex items-center gap-1.5">${ico('sparkles', 'w-3.5 h-3.5 text-violet-400')}Smart Chrome Notifications</div>
+          <div class="text-[11px] text-gray-500 mt-0.5">স্ট্যাটাস: ${perm === 'granted' ? (state.notif.enabled ? 'চালু (ঘুমের সময় অটো DND)' : 'পারমিশন আছে (বন্ধ)') : perm === 'denied' ? 'ব্লক করা (Site Settings থেকে Allow করো)' : perm === 'unsupported' ? 'সাপোর্ট নেই' : 'অনুমতি দেওয়া হয়নি'}</div>
         </div>
         ${perm !== 'granted'
           ? `<button onclick="enableNotifications()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-violet-600 text-white">চালু করো</button>`
-          : `<button onclick="sendTestNotification()" class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-gray-800 text-violet-300 border border-violet-500/30">টেস্ট 🔔</button>`
+          : `<button onclick="sendTestNotification()" class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-gray-800 text-violet-300 border border-violet-500/30 inline-flex items-center gap-1">${ico('send', 'w-3 h-3')}টেস্ট</button>`
         }
       </div>
 
       <div class="grid grid-cols-1 gap-1.5 text-xs">
         ${[
           ['enabled', 'মাস্টার নোটিফিকেশন চালু রাখো'],
-          ['sessionStart', 'নতুন সেশন শুরু হলে অ্যালার্ট'],
-          ['preAlert', '৫ মিনিট আগে প্রি-রিমাইন্ডার'],
-          ['sessionEnd', 'সেশন শেষে চেক-ইন (✅ বাটনসহ)'],
+          ['sessionStart', 'সেশন শুরু (আজকের সাপ্তাহিক টপিকসহ)'],
+          ['preAlert', '৫ মি. আগে প্রি-রিমাইন্ডার ও ব্রেক শেষ সতর্কতা'],
+          ['smartNudge', 'স্মার্ট নাজ (১৫ মি. আইডল, অর্ধেক চেক-ইন, ব্যাকলগ)'],
+          ['dailyBriefing', 'সকালের ব্রিফিং ও রাতের সামারি (পরদিনের টপিক)'],
           ['liveTimerNotif', 'নোটিফিকেশন বারে লাইভ টাইমার প্রগ্রেস'],
           ['soundVibrate', 'সাউন্ড (Chime) ও ভাইব্রেশন'],
         ].map(([k, lbl]) => `
@@ -823,7 +1042,7 @@ function renderToday() {
     html += `
     <div onclick="toggleSchedule('${b.id}')" class="str-left ${strCls} bg-gray-900 rounded-xl p-3 flex items-start gap-3 cursor-pointer transition-all ${done ? 'check-done' : ''} ${isNow ? 'block-now' : ''}">
       <div class="w-6 h-6 mt-0.5 rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-all ${done ? 'bg-green-500 border-green-500' : 'border-gray-600'}">
-        ${done ? `<svg width="12" height="12" viewBox="0 0 12 12" fill="none"><polyline points="2,6 5,9 10,3" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>` : ''}
+        ${done ? ico('check', 'w-3.5 h-3.5 text-white stroke-[3]') : ''}
       </div>
       <div class="flex-1 min-w-0">
         <div class="flex items-center gap-1.5 flex-wrap">
@@ -841,9 +1060,12 @@ function renderToday() {
   });
 
   html += `</div>
-  <button onclick="resetTodayProgress()" class="mt-3 w-full py-2.5 bg-gray-900 border border-gray-800 rounded-xl text-xs text-gray-400 hover:border-gray-700 transition-all">↺ আজকের progress রিসেট</button>`;
+  <button onclick="resetTodayProgress()" class="mt-3 w-full py-2.5 bg-gray-900 border border-gray-800 rounded-xl text-xs text-gray-400 hover:border-gray-700 transition-all inline-flex items-center justify-center gap-1.5">
+    ${ico('rotate-ccw', 'w-3.5 h-3.5')}আজকের progress রিসেট
+  </button>`;
 
   document.getElementById('page-today').innerHTML = html;
+  refreshIcons();
 }
 
 // ═══════════════════════════════════════════════════════
@@ -853,8 +1075,7 @@ function renderSyllabus() {
   const subjects = Object.keys(SYLLABUS);
   const overview = subjects.map(sk => {
     const sub = SYLLABUS[sk];
-    let total = 0;
-    let done = 0;
+    let total = 0, done = 0;
     Object.values(sub.sections).forEach(arr => arr.forEach(t => {
       total++;
       if (state.syllabus[t.id]) done++;
@@ -869,10 +1090,10 @@ function renderSyllabus() {
   let html = `
   <div class="flex gap-1.5 mb-3 overflow-x-auto pb-1">
     <button onclick="syllabusFilter='all';renderSyllabus()" class="flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold transition-all ${syllabusFilter === 'all' ? 'bg-violet-600 text-white' : 'bg-gray-800 text-gray-400'}">সব</button>
-    ${subjects.map(sk => `<button onclick="syllabusFilter='${sk}';renderSyllabus()" class="flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold transition-all ${syllabusFilter === sk ? bgMap[sk] + ' ' + colorMap[sk] : 'bg-gray-800 text-gray-400'}">${SYLLABUS[sk].icon} ${SYLLABUS[sk].label}</button>`).join('')}
+    ${subjects.map(sk => `<button onclick="syllabusFilter='${sk}';renderSyllabus()" class="flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold transition-all inline-flex items-center gap-1.5 ${syllabusFilter === sk ? bgMap[sk] + ' ' + colorMap[sk] : 'bg-gray-800 text-gray-400'}">${ico(SYLLABUS[sk].icon, 'w-3.5 h-3.5')} ${SYLLABUS[sk].label}</button>`).join('')}
   </div>
   <div class="flex gap-1.5 mb-3 overflow-x-auto">
-    ${[0, 3, 2, 1].map(n => `<button onclick="syllabusStarFilter=${n};renderSyllabus()" class="flex-shrink-0 px-2.5 py-1 rounded-full text-xs font-semibold transition-all ${syllabusStarFilter === n ? 'bg-amber-500/20 text-amber-400 border border-amber-400/40' : 'bg-gray-800 text-gray-400'}">${n === 0 ? 'সব priority' : n === 3 ? '⭐⭐⭐' : n === 2 ? '⭐⭐' : '⭐'}</button>`).join('')}
+    ${[0, 3, 2, 1].map(n => `<button onclick="syllabusStarFilter=${n};renderSyllabus()" class="flex-shrink-0 px-2.5 py-1 rounded-full text-xs font-semibold transition-all inline-flex items-center gap-1 ${syllabusStarFilter === n ? 'bg-amber-500/20 text-amber-400 border border-amber-400/40' : 'bg-gray-800 text-gray-400'}">${n === 0 ? 'সব priority' : renderStars(n)}</button>`).join('')}
   </div>`;
 
   if (syllabusFilter === 'all' && syllabusStarFilter === 0) {
@@ -880,7 +1101,7 @@ function renderSyllabus() {
     overview.forEach(o => {
       html += `
       <div class="bg-gray-900 rounded-xl p-3 border ${borderMap[o.sk]} cursor-pointer" onclick="syllabusFilter='${o.sk}';renderSyllabus()">
-        <div class="text-lg mb-1">${o.icon}</div>
+        <div class="mb-2 ${colorMap[o.sk]}">${ico(o.icon, 'w-5 h-5')}</div>
         <div class="text-sm font-semibold ${colorMap[o.sk]}">${o.label}</div>
         <div class="text-xs text-gray-400 mt-0.5">${o.done}/${o.total} অধ্যায়</div>
         <div class="h-1 bg-gray-800 rounded-full mt-2 overflow-hidden">
@@ -901,21 +1122,20 @@ function renderSyllabus() {
       const secDone = filtered.filter(t => state.syllabus[t.id]).length;
       html += `<div class="mb-3">
         <div class="flex items-center justify-between text-xs font-bold text-gray-400 tracking-wide mb-2 px-1">
-          <span>${sub.icon} ${secName}</span>
+          <span class="inline-flex items-center gap-1.5">${ico(sub.icon, 'w-3.5 h-3.5 ' + colorMap[sk])} ${secName}</span>
           <span class="text-gray-500">${secDone}/${filtered.length}</span>
         </div>
         <div class="space-y-1.5">`;
       filtered.forEach(t => {
         const done = !!state.syllabus[t.id];
-        const starCls = t.stars === 3 ? 'star-3' : t.stars === 2 ? 'star-2' : 'star-1';
         html += `
         <div onclick="toggleSyllabus('${t.id}')" class="bg-gray-900 rounded-xl p-3 cursor-pointer transition-all border border-transparent ${done ? 'topic-done' : ''}">
           <div class="flex items-start gap-2.5">
             <input type="checkbox" ${done ? 'checked' : ''} onclick="event.stopPropagation();toggleSyllabus('${t.id}')" class="mt-0.5">
             <div class="flex-1 min-w-0">
-              <div class="flex items-center gap-1.5 flex-wrap">
+              <div class="flex items-center gap-2 flex-wrap">
                 <span class="text-sm font-semibold title-txt">${t.name}</span>
-                <span class="${starCls} text-xs">${'⭐'.repeat(t.stars)}</span>
+                ${renderStars(t.stars)}
               </div>
               <div class="text-xs text-gray-400 mt-1">Basic: ${t.basic}</div>
               ${t.adv !== '—' ? `<div class="text-xs text-gray-500 mt-0.5">Adv: ${t.adv}</div>` : ''}
@@ -928,6 +1148,7 @@ function renderSyllabus() {
   });
 
   document.getElementById('page-syllabus').innerHTML = html;
+  refreshIcons();
 }
 
 // ═══════════════════════════════════════════════════════
@@ -989,13 +1210,13 @@ function renderPhase() {
     html += `
     <div class="bg-gray-900 rounded-xl p-4 mb-2.5 border ${isActive ? 'border-violet-500' : 'border-gray-800/80'}">
       <div class="flex items-center gap-2 mb-1">
-        <span style="color:${p.col}" class="text-lg">●</span>
+        <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${p.col}"></span>
         <span class="font-bold text-sm">${p.title}</span>
         ${isActive ? '<span class="text-xs bg-violet-500/20 text-violet-300 px-2 py-0.5 rounded-full">এখন</span>' : ''}
       </div>
       <div class="text-xs text-gray-400 mb-3">${p.dates}</div>
       <div class="space-y-1.5">
-        ${p.items.map(it => `<div class="flex gap-2 text-sm text-gray-200"><span style="color:${p.col}" class="mt-0.5 flex-shrink-0">●</span><span>${it}</span></div>`).join('')}
+        ${p.items.map(it => `<div class="flex items-start gap-2 text-sm text-gray-200"><span class="w-1.5 h-1.5 rounded-full mt-2 shrink-0" style="background:${p.col}"></span><span>${it}</span></div>`).join('')}
       </div>
     </div>`;
   });
@@ -1032,6 +1253,7 @@ function renderActive() {
   renderWeek();
   renderPhase();
   renderRules();
+  refreshIcons();
 }
 
 // ═══════════════════════════════════════════════════════
@@ -1059,7 +1281,6 @@ if ('serviceWorker' in navigator) {
 // ═══════════════════════════════════════════════════════
 loadLocal();
 
-// Process notification action passed via URL query (when app was closed)
 try {
   const urlParams = new URLSearchParams(location.search);
   const notifAction = urlParams.get('notifAction');
@@ -1085,12 +1306,12 @@ window.addEventListener('hashchange', () => {
 
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) {
+    lastSmartEngineRun = 0;
     tickTimer();
     renderToday();
     if (timerState.running) requestWakeLock(true);
   }
 });
 
-// 1-second tick for live countdown & focus timer; 60-second full card refresh
 setInterval(tickTimer, 1000);
 setInterval(() => { renderToday(); }, 60000);
