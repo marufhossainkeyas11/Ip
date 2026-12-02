@@ -1,4 +1,4 @@
-const CACHE = 'study-v11';
+const CACHE = 'study-v4';
 const LOCAL_ASSETS = [
   './',
   './index.html',
@@ -38,7 +38,6 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
 
-  // Navigation requests -> network-first with index.html offline fallback
   if (e.request.mode === 'navigate') {
     e.respondWith(
       fetch(e.request).catch(() => caches.match('./index.html'))
@@ -46,7 +45,6 @@ self.addEventListener('fetch', e => {
     return;
   }
 
-  // CDN assets -> stale-while-revalidate
   if (url.hostname === 'cdn.tailwindcss.com') {
     e.respondWith(
       caches.open(CACHE).then(async c => {
@@ -61,7 +59,6 @@ self.addEventListener('fetch', e => {
     return;
   }
 
-  // Local files -> cache-first
   if (url.origin === location.origin) {
     e.respondWith(
       caches.match(e.request).then(r => r || fetch(e.request).then(res => {
@@ -73,4 +70,48 @@ self.addEventListener('fetch', e => {
       }))
     );
   }
+});
+
+// ═══════════════════════════════════════════════════════
+// CHROME NOTIFICATION ACTIONS & CLICK HANDLING
+// ═══════════════════════════════════════════════════════
+self.addEventListener('notificationclick', e => {
+  const action = e.action || 'open';
+  const data = e.notification.data || {};
+  e.notification.close();
+
+  e.waitUntil((async () => {
+    const allClients = await self.clients.matchAll({
+      type: 'window',
+      includeUncontrolled: true
+    });
+
+    // Build target URL with action params in case app needs to open fresh
+    const params = new URLSearchParams();
+    if (action && action !== 'open') params.set('notifAction', action);
+    if (data.blockId) params.set('blockId', data.blockId);
+    const query = params.toString() ? `?${params.toString()}` : '';
+    const targetUrl = `./index.html${query}#today`;
+
+    if (allClients.length > 0) {
+      const client = allClients[0];
+      client.postMessage({
+        type: 'NOTIF_ACTION',
+        action,
+        data
+      });
+      if ('focus' in client) {
+        try { await client.focus(); } catch (err) {}
+      }
+    } else if (self.clients.openWindow) {
+      await self.clients.openWindow(targetUrl);
+    }
+  })());
+});
+
+// Allow app.js to trigger notifications through SW for full Chrome Android support
+self.addEventListener('message', e => {
+  if (!e.data || e.data.type !== 'SHOW_NOTIF') return;
+  const { title, options } = e.data;
+  e.waitUntil(self.registration.showNotification(title, options));
 });
