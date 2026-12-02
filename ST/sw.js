@@ -1,4 +1,4 @@
-const CACHE = 'study-v4';
+const CACHE = 'study-v5';
 const LOCAL_ASSETS = [
   './',
   './index.html',
@@ -8,17 +8,23 @@ const LOCAL_ASSETS = [
   './manifest.json',
   './icon.svg'
 ];
-const CDN_TAILWIND = 'https://cdn.tailwindcss.com/3.4.17';
+const CDN_ASSETS = [
+  'https://cdn.tailwindcss.com/3.4.17',
+  'https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js'
+];
+const CDN_HOSTS = ['cdn.tailwindcss.com', 'unpkg.com'];
 
-// Install: cache local assets reliably, best-effort cache CDN
+// Install: cache local assets reliably, best-effort cache CDN scripts
 self.addEventListener('install', e => {
   e.waitUntil(
     caches.open(CACHE).then(async c => {
       await c.addAll(LOCAL_ASSETS);
-      try {
-        await c.add(new Request(CDN_TAILWIND, { mode: 'no-cors' }));
-      } catch (err) {
-        // Ignore CDN pre-cache failure so offline install still succeeds
+      for (const url of CDN_ASSETS) {
+        try {
+          await c.add(new Request(url, { mode: 'no-cors' }));
+        } catch (err) {
+          // Ignore CDN pre-cache failure so offline install still succeeds
+        }
       }
     }).then(() => self.skipWaiting())
   );
@@ -45,7 +51,7 @@ self.addEventListener('fetch', e => {
     return;
   }
 
-  if (url.hostname === 'cdn.tailwindcss.com') {
+  if (CDN_HOSTS.includes(url.hostname)) {
     e.respondWith(
       caches.open(CACHE).then(async c => {
         const cached = await c.match(e.request);
@@ -86,7 +92,6 @@ self.addEventListener('notificationclick', e => {
       includeUncontrolled: true
     });
 
-    // Build target URL with action params in case app needs to open fresh
     const params = new URLSearchParams();
     if (action && action !== 'open') params.set('notifAction', action);
     if (data.blockId) params.set('blockId', data.blockId);
@@ -109,7 +114,6 @@ self.addEventListener('notificationclick', e => {
   })());
 });
 
-// Allow app.js to trigger notifications through SW for full Chrome Android support
 self.addEventListener('message', e => {
   if (!e.data || e.data.type !== 'SHOW_NOTIF') return;
   const { title, options } = e.data;
