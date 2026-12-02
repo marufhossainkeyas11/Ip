@@ -133,7 +133,7 @@ const SCHEDULE = [
     time: '18:10',
     end: '19:10',
     title: 'Biology Session',
-    sub: 'Recorded class — ⭐⭐⭐ chapter',
+    sub: 'Recorded class — High Priority chapter',
     subj: 'bio',
     details: [],
   },
@@ -183,20 +183,30 @@ const SCHEDULE = [
     details: [],
   },
   {
+    id: 's18b',
+    time: '22:20',
+    end: '22:30',
+    title: 'স্ক্রিন অফ ও ঘুমের প্রস্তুতি',
+    sub: 'Phone দূরে রাখো, লাইট অফ করো',
+    subj: 'break',
+    details: [],
+  },
+  {
     id: 's19',
     time: '22:30',
     end: '07:00',
     title: 'ঘুম',
     sub: '৮.৫ ঘণ্টা — mandatory',
     subj: 'break',
+    sleep: true,
     details: [],
   },
 ];
 
-// NCTB Bangladesh HSC Science Syllabus (1st & 2nd Paper)
+// NCTB Bangladesh HSC Science Syllabus (icon = Lucide icon name)
 const SYLLABUS = {
   math: {
-    label: 'Higher Math', icon: '📐', color: 'math',
+    label: 'Higher Math', icon: 'sigma', color: 'math',
     sections: {
       '1st Paper (উচ্চতর গণিত ১ম পত্র)': [
         {id:'m1', stars:3, name:'ম্যাট্রিক্স ও নির্ণায়ক', basic:'যোগ-বিয়োগ, গুণ, নির্ণায়কের ধর্ম', adv:"Inverse matrix, Cramer's rule"},
@@ -221,7 +231,7 @@ const SYLLABUS = {
     }
   },
   phys: {
-    label: 'Physics', icon: '⚡', color: 'phys',
+    label: 'Physics', icon: 'atom', color: 'phys',
     sections: {
       '1st Paper (পদার্থবিজ্ঞান ১ম পত্র)': [
         {id:'p1', stars:3, name:'ভেক্টর', basic:'ভেক্টর যোগ, ডট ও ক্রস গুণন', adv:'নদী-নৌকা, বৃষ্টি-ছাতা, গ্র্যাডিয়েন্ট/ডাইভারজেন্স'},
@@ -246,7 +256,7 @@ const SYLLABUS = {
     }
   },
   chem: {
-    label: 'Chemistry', icon: '🧪', color: 'chem',
+    label: 'Chemistry', icon: 'flask-conical', color: 'chem',
     sections: {
       '1st Paper (রসায়ন ১ম পত্র)': [
         {id:'c1', stars:3, name:'গুণগত রসায়ন', basic:'বোর মডেল, কোয়ান্টাম সংখ্যা, দ্রাব্যতা', adv:'Ksp, আয়ন শনাক্তকরণ, বর্ণালি'},
@@ -264,7 +274,7 @@ const SYLLABUS = {
     }
   },
   bio: {
-    label: 'Biology', icon: '🌿', color: 'bio',
+    label: 'Biology', icon: 'dna', color: 'bio',
     sections: {
       '1st Paper (জীববিজ্ঞান ১ম পত্র — উদ্ভিদবিজ্ঞান)': [
         {id:'b1', stars:3, name:'কোষ ও এর গঠন', basic:'কোষীয় অঙ্গাণু, প্লাজমামেমব্রেন', adv:'DNA/RNA গঠন, ট্রান্সক্রিপশন ও ট্রান্সলেশন'},
@@ -303,7 +313,7 @@ const PHASES = [
     dates: '১ – ১৫ ডিসেম্বর',
     col: '#a78bfa',
     items: [
-      'শুধু ⭐⭐⭐ chapter (নিশ্চিত প্রশ্ন আসা অধ্যায়)',
+      'শুধু High Priority (৩-স্টার) অধ্যায় — নিশ্চিত প্রশ্ন আসা টপিক',
       'Class দেখো + বিগত ৫ বছরের বোর্ড CQ ও MCQ সমাধান',
       'Math: ম্যাট্রিক্স, সরলরেখা, অন্তরীকরণ, যোগজীকরণ, জটিল সংখ্যা',
       'Physics: ভেক্টর, নিউটনীয় বলবিদ্যা, কাজ-শক্তি, চল তড়িৎ, সেমিকন্ডাক্টর',
@@ -316,7 +326,7 @@ const PHASES = [
     dates: '১৬ – ৩১ ডিসেম্বর',
     col: '#60a5fa',
     items: [
-      '⭐⭐ chapter শুরু ও ১ম-২য় পত্রের বাকি অধ্যায়',
+      'Medium Priority (২-স্টার) অধ্যায় শুরু ও ১ম-২য় পত্রের বাকি অধ্যায়',
       'প্রতিদিন minimum ৫টা সৃজনশীল (CQ) + ২৫টা MCQ টাইমার দিয়ে',
       'Math: বৃত্ত, কণিক, স্থিতিবিদ্যা, গতিবিদ্যা, সম্ভাবনা',
       'Physics: মহাকর্ষ, পর্যাবৃত্ত গতি, তাপগতিবিদ্যা, ভৌত আলোকবিজ্ঞান',
@@ -341,7 +351,7 @@ const RULES = [
   {n:1, em:'Class দেখা ≠ পড়া।', rest:' Class এর পরে অবশ্যই খাতায় নিজে অঙ্ক ও সমীকরণ লিখবে, নইলে পরীক্ষায় মনে থাকবে না।'},
   {n:2, em:'Phone একটাই কাজে।', rest:' Recorded class দেখার সময় সব notification off, সোশ্যাল মিডিয়া বন্ধ রাখবে।'},
   {n:3, em:'Board question (CQ + MCQ) ছাড়া কোনো chapter complete না।', rest:' শুধু লেকচার দেখলে বোর্ড পরীক্ষায় কাজ হবে না।'},
-  {n:4, em:'দুপুরের power nap ও ৫ ওয়াক্ত নামাজ skip না।', rest:' এটা সময়ের অপচয় না, বরং ব্রেন রিফ্রেশ ও মানসিক প্রশান্তির জন্য জরুরি।'},
+  {n:4, em:'দুপুরের power nap ও নামাজের ব্রেক skip না।', rest:' এটা সময়ের অপচয় না, বরং ব্রেন রিফ্রেশ ও মানসিক প্রশান্তির জন্য জরুরি।'},
   {n:5, em:'শুক্রবার নতুন কিছু না।', rest:' পুরো সপ্তাহের পড়া রিভিশন ও বোর্ড প্রশ্ন সলভ — negotiable না।'},
   {n:6, em:'রাত ১০:৩০ এর পরে পড়া না।', rest:' শীতের রাতে পর্যাপ্ত ৮.৫ ঘণ্টা ঘুম না হলে পরদিন সকাল ৭:৩০-এর সেশন নষ্ট হবে।'},
 ];
