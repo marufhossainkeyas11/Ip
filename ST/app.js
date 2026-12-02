@@ -1,10 +1,40 @@
 // ═══════════════════════════════════════════════════════
-// STATE — localStorage with date-keyed daily schedule
+// STATE — localStorage with date-keyed daily schedule,
+// notification preferences, and focus timer state
 // ═══════════════════════════════════════════════════════
-let state = { daily: {}, syllabus: {} };
+const DEFAULT_NOTIF_PREFS = {
+  enabled: false,
+  sessionStart: true,
+  preAlert: true,        // ৫ মিনিট আগে রিমাইন্ডার
+  sessionEnd: true,      // সেশন শেষে চেক-ইন
+  liveTimerNotif: true,  // ক্রোম নোটিফিকেশন বারে লাইভ টাইমার
+  soundVibrate: true,    // সাউন্ড ও ভাইব্রেশন
+  panelOpen: false,
+};
+
+let state = {
+  daily: {},
+  syllabus: {},
+  notif: { ...DEFAULT_NOTIF_PREFS },
+  sentNotifs: {},        // { 'YYYY-MM-DD': { 'start-s2': true, ... } }
+};
+
+let timerState = {
+  running: false,
+  mode: 'session',       // 'session' | 'custom'
+  label: 'ফোকাস টাইমার',
+  totalSec: 25 * 60,
+  remainingSec: 25 * 60,
+  endAt: null,           // timestamp (ms) so timer stays exact even in background tab
+  lastNotifMin: -1,
+};
+
 let activeTab = 'today';
 let syllabusFilter = 'all';
 let syllabusStarFilter = 0;
+let swReg = null;
+let wakeLockSentinel = null;
+let lastScheduleNotifCheck = 0;
 
 function todayKey() {
   const d = new Date();
@@ -17,33 +47,60 @@ function getTodaySchedule() {
   return state.daily[k];
 }
 
+function getTodaySentNotifs() {
+  const k = todayKey();
+  if (!state.sentNotifs[k]) state.sentNotifs[k] = {};
+  return state.sentNotifs[k];
+}
+
 function loadLocal() {
   try {
     const raw = JSON.parse(localStorage.getItem('study_state') || '{}');
     state.syllabus = raw.syllabus || {};
     state.daily = raw.daily || {};
-    // Migrate legacy flat state.schedule into today's date key once
+    state.notif = { ...DEFAULT_NOTIF_PREFS, ...(raw.notif || {}) };
+    state.sentNotifs = raw.sentNotifs || {};
     if (raw.schedule && Object.keys(raw.schedule).length && !Object.keys(state.daily).length) {
       state.daily[todayKey()] = raw.schedule;
     }
+    const savedTimer = JSON.parse(localStorage.getItem('study_timer') || 'null');
+    if (savedTimer && typeof savedTimer.totalSec === 'number') {
+      timerState = { ...timerState, ...savedTimer };
+      if (timerState.running && timerState.endAt) {
+        const left = Math.max(0, Math.ceil((timerState.endAt - Date.now()) / 1000));
+        timerState.remainingSec = left;
+        if (left === 0) timerState.running = false;
+      }
+    }
   } catch (e) {
-    state = { daily: {}, syllabus: {} };
+    state = { daily: {}, syllabus: {}, notif: { ...DEFAULT_NOTIF_PREFS }, sentNotifs: {} };
   }
 }
 
 function saveLocal() {
   try {
     const keys = Object.keys(state.daily).sort();
-    if (keys.length > 30) {
-      keys.slice(0, keys.length - 30).forEach(k => delete state.daily[k]);
-    }
+    if (keys.length > 30) keys.slice(0, keys.length - 30).forEach(k => delete state.daily[k]);
+    const sentKeys = Object.keys(state.sentNotifs).sort();
+    if (sentKeys.length > 7) sentKeys.slice(0, sentKeys.length - 7).forEach(k => delete state.sentNotifs[k]);
+
     localStorage.setItem('study_state', JSON.stringify(state));
-    document.getElementById('syncStatus').innerHTML =
-      `<span class="live-dot inline-block w-1.5 h-1.5 rounded-full bg-green-400"></span> saved`;
+    const el = document.getElementById('syncStatus');
+    if (el) {
+      el.innerHTML = `<span class="live-dot inline-block w-1.5 h-1.5 rounded-full bg-green-400"></span> saved`;
+    }
   } catch (e) {
-    document.getElementById('syncStatus').innerHTML =
-      `<span class="inline-block w-1.5 h-1.5 rounded-full bg-red-400"></span> error`;
+    const el = document.getElementById('syncStatus');
+    if (el) {
+      el.innerHTML = `<span class="inline-block w-1.5 h-1.5 rounded-full bg-red-400"></span> error`;
+    }
   }
+}
+
+function saveTimerState() {
+  try {
+    localStorage.setItem('study_timer', JSON.stringify(timerState));
+  } catch (e) {}
 }
 
 // ═══════════════════════════════════════════════════════
@@ -59,6 +116,12 @@ function toMin(t) {
   return h * 60 + m;
 }
 
+function blockDurationMin(b) {
+  const s = toMin(b.time);
+  const e = toMin(b.end);
+  return e > s ? e - s : (1440 - s + e);
+}
+
 function fmtRange(s, e) {
   const [sh] = s.split(':').map(Number);
   const [eh] = e.split(':').map(Number);
@@ -69,9 +132,28 @@ function fmtRange(s, e) {
   return sSuf === eSuf ? `${s12}–${e12} ${eSuf}` : `${s12} ${sSuf}–${e12} ${eSuf}`;
 }
 
+function fmtClock(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  if (h > 0) return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+  return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+}
+
+function makeTextBar(pct, size = 10) {
+  const filled = Math.max(0, Math.min(size, Math.round((pct / 100) * size)));
+  return '▓'.repeat(filled) + '░'.repeat(size - filled) + ` ${pct}%`;
+}
+
 function nowMin() {
   const d = new Date();
   return d.getHours() * 60 + d.getMinutes();
+}
+
+function nowSecOfDay() {
+  const d = new Date();
+  return d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
 }
 
 function nowStr12() {
@@ -108,6 +190,15 @@ function getCurrentBlock() {
   return -1;
 }
 
+function getCurrentBlockRemainingSec(block) {
+  if (!block) return 0;
+  const nowS = nowSecOfDay();
+  const s = toMin(block.time) * 60;
+  const e = toMin(block.end) * 60;
+  if (e > s) return Math.max(0, e - nowS);
+  return nowS >= s ? (86400 - nowS + e) : Math.max(0, e - nowS);
+}
+
 function subjCls(s) {
   return {
     math: 'subj-math str-math',
@@ -131,12 +222,446 @@ function subjLabel(s) {
 }
 
 // ═══════════════════════════════════════════════════════
+// CHROME NOTIFICATIONS ENGINE + SOUND + BADGE + WAKE LOCK
+// ═══════════════════════════════════════════════════════
+function isNotifSupported() {
+  return typeof Notification !== 'undefined';
+}
+
+function getNotifPermission() {
+  return isNotifSupported() ? Notification.permission : 'unsupported';
+}
+
+function playChime(type = 'done') {
+  if (!state.notif.soundVibrate) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const notes = type === 'done'
+      ? [523.25, 659.25, 783.99]   // C5 -> E5 -> G5
+      : [440, 554.37];             // A4 -> C#5
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.001, ctx.currentTime + idx * 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.16, ctx.currentTime + idx * 0.14 + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.14 + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + idx * 0.14);
+      osc.stop(ctx.currentTime + idx * 0.14 + 0.36);
+    });
+  } catch (e) {}
+}
+
+function vibrateDevice(pattern = [200, 100, 200]) {
+  if (!state.notif.soundVibrate) return;
+  try {
+    if (navigator.vibrate) navigator.vibrate(pattern);
+  } catch (e) {}
+}
+
+function updateAppBadge() {
+  if (!('setAppBadge' in navigator)) return;
+  const todayMap = getTodaySchedule();
+  const studySubjs = ['math', 'phys', 'chem', 'bio', 'any'];
+  const remaining = SCHEDULE.filter(b => studySubjs.includes(b.subj) && !todayMap[b.id]).length;
+  try {
+    if (remaining > 0) navigator.setAppBadge(remaining).catch(() => {});
+    else if ('clearAppBadge' in navigator) navigator.clearAppBadge().catch(() => {});
+  } catch (e) {}
+}
+
+async function requestWakeLock(enable) {
+  if (!('wakeLock' in navigator)) return;
+  try {
+    if (enable && !wakeLockSentinel) {
+      wakeLockSentinel = await navigator.wakeLock.request('screen');
+      wakeLockSentinel.addEventListener('release', () => { wakeLockSentinel = null; });
+    } else if (!enable && wakeLockSentinel) {
+      await wakeLockSentinel.release();
+      wakeLockSentinel = null;
+    }
+  } catch (e) {}
+}
+
+async function sendChromeNotification(title, opts = {}) {
+  if (!isNotifSupported() || Notification.permission !== 'granted') return false;
+
+  const baseOptions = {
+    icon: './icon.svg',
+    badge: './icon.svg',
+    lang: 'bn',
+    timestamp: Date.now(),
+    silent: !!opts.silent,
+    renotify: opts.renotify !== undefined ? opts.renotify : !opts.silent,
+    requireInteraction: !!opts.requireInteraction,
+    tag: opts.tag || 'study-general',
+    body: opts.body || '',
+    data: opts.data || {},
+  };
+
+  if (!opts.silent && state.notif.soundVibrate && opts.vibrate) {
+    baseOptions.vibrate = opts.vibrate;
+  }
+
+  // Prefer ServiceWorkerRegistration.showNotification (required on Android Chrome + supports action buttons)
+  try {
+    const reg = swReg || (navigator.serviceWorker ? await navigator.serviceWorker.ready : null);
+    if (reg && typeof reg.showNotification === 'function') {
+      if (Array.isArray(opts.actions) && opts.actions.length) {
+        baseOptions.actions = opts.actions.slice(0, 2); // Chrome supports max 2 actions
+      }
+      await reg.showNotification(title, baseOptions);
+      return true;
+    }
+  } catch (e) {}
+
+  // Fallback for Desktop Chrome without active SW
+  try {
+    const n = new Notification(title, {
+      body: baseOptions.body,
+      icon: baseOptions.icon,
+      tag: baseOptions.tag,
+      silent: baseOptions.silent,
+      requireInteraction: baseOptions.requireInteraction,
+    });
+    n.onclick = () => {
+      window.focus();
+      n.close();
+    };
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+async function closeTaggedNotification(tag) {
+  try {
+    const reg = swReg || (navigator.serviceWorker ? await navigator.serviceWorker.ready : null);
+    if (!reg || !reg.getNotifications) return;
+    const list = await reg.getNotifications({ tag });
+    list.forEach(n => n.close());
+  } catch (e) {}
+}
+
+async function enableNotifications() {
+  if (!isNotifSupported()) {
+    alert('এই ব্রাউজারে Chrome Notification সাপোর্ট করে না।');
+    return;
+  }
+  const perm = await Notification.requestPermission();
+  if (perm === 'granted') {
+    state.notif.enabled = true;
+    saveLocal();
+    playChime('ping');
+    vibrateDevice([150, 80, 150]);
+    await sendChromeNotification('🔔 Study Tracker নোটিফিকেশন চালু!', {
+      body: 'এখন থেকে সেশন শুরু, ৫ মিনিট আগে রিমাইন্ডার ও লাইভ টাইমার ক্রোম নোটিফিকেশনে পাবে।',
+      tag: 'study-welcome',
+      vibrate: [150, 80, 150],
+      actions: [{ action: 'open', title: '📚 রুটিন দেখো' }],
+    });
+  } else {
+    state.notif.enabled = false;
+    saveLocal();
+    alert('নোটিফিকেশন পারমিশন ব্লক করা আছে। Chrome-এর Site Settings থেকে Notifications Allow করে দাও।');
+  }
+  renderToday();
+}
+
+function toggleNotifPref(key) {
+  if (key === 'enabled' && !state.notif.enabled && getNotifPermission() !== 'granted') {
+    enableNotifications();
+    return;
+  }
+  state.notif[key] = !state.notif[key];
+  saveLocal();
+  if (key === 'liveTimerNotif' && !state.notif.liveTimerNotif) {
+    closeTaggedNotification('study-live-timer');
+  }
+  renderToday();
+}
+
+function toggleNotifPanel() {
+  state.notif.panelOpen = !state.notif.panelOpen;
+  saveLocal();
+  renderToday();
+}
+
+async function sendTestNotification() {
+  if (getNotifPermission() !== 'granted') {
+    await enableNotifications();
+    return;
+  }
+  const idx = getCurrentBlock();
+  const cur = idx >= 0 ? SCHEDULE[idx] : SCHEDULE[2];
+  playChime('ping');
+  vibrateDevice([180, 90, 180]);
+  await sendChromeNotification(`📚 টেস্ট: ${cur.title}`, {
+    body: `${fmtRange(cur.time, cur.end)} · ${cur.sub}`,
+    tag: 'study-test',
+    requireInteraction: true,
+    vibrate: [180, 90, 180],
+    data: { blockId: cur.id },
+    actions: [
+      { action: 'mark-done', title: '✅ শেষ করেছি' },
+      { action: 'snooze-5', title: '⏰ +৫ মি. স্নুজ' },
+    ],
+  });
+}
+
+// Check schedule transitions, 5-min pre-alerts, and end-of-session check-ins
+function checkScheduleNotifications() {
+  if (!state.notif.enabled || getNotifPermission() !== 'granted') return;
+  const nowMs = Date.now();
+  if (nowMs - lastScheduleNotifCheck < 15000) return;
+  lastScheduleNotifCheck = nowMs;
+
+  const sent = getTodaySentNotifs();
+  const todayMap = getTodaySchedule();
+  const curMin = nowMin();
+
+  SCHEDULE.forEach((b, i) => {
+    const startM = toMin(b.time);
+    const endM = toMin(b.end);
+
+    // 1. Pre-alert: 5 minutes before block starts
+    const preM = (startM - 5 + 1440) % 1440;
+    if (state.notif.preAlert && curMin === preM && !sent['pre-' + b.id]) {
+      sent['pre-' + b.id] = true;
+      saveLocal();
+      playChime('ping');
+      sendChromeNotification(`⏳ ৫ মিনিট পর: ${b.title}`, {
+        body: `${fmtRange(b.time, b.end)} — ${b.sub}`,
+        tag: `study-pre-${b.id}`,
+        vibrate: [150, 80, 150],
+        data: { blockId: b.id },
+        actions: [{ action: 'open', title: '📖 প্রস্তুত হও' }],
+      });
+    }
+
+    // 2. Session Start alert
+    if (state.notif.sessionStart && curMin === startM && !sent['start-' + b.id]) {
+      sent['start-' + b.id] = true;
+      saveLocal();
+      playChime('ping');
+      vibrateDevice([200, 100, 200]);
+      sendChromeNotification(`🚀 শুরু হলো: ${b.title}`, {
+        body: `${fmtRange(b.time, b.end)} · ${b.sub}`,
+        tag: `study-start-${b.id}`,
+        requireInteraction: b.subj !== 'break',
+        vibrate: [200, 100, 200],
+        data: { blockId: b.id },
+        actions: [
+          { action: 'start-session-timer', title: '⏱ টাইমার চালু' },
+          { action: 'snooze-5', title: '⏰ +৫ মি. স্নুজ' },
+        ],
+      });
+    }
+
+    // 3. Session End check-in (only for study blocks not yet marked done)
+    if (
+      state.notif.sessionEnd &&
+      b.subj !== 'break' &&
+      curMin === endM &&
+      !todayMap[b.id] &&
+      !sent['end-' + b.id]
+    ) {
+      sent['end-' + b.id] = true;
+      saveLocal();
+      playChime('done');
+      sendChromeNotification(`✅ সময় শেষ: ${b.title}`, {
+        body: 'সেশনটা কি কমপ্লিট হয়েছে? নিচে ট্যাপ করে মার্ক করো।',
+        tag: `study-end-${b.id}`,
+        requireInteraction: true,
+        vibrate: [250, 100, 250],
+        data: { blockId: b.id },
+        actions: [
+          { action: 'mark-done', title: '✅ শেষ করেছি' },
+          { action: 'open', title: '📋 রুটিন দেখো' },
+        ],
+      });
+    }
+  });
+}
+
+// ═══════════════════════════════════════════════════════
+// FOCUS / SESSION TIMER ENGINE
+// ═══════════════════════════════════════════════════════
+function setTimerPreset(minutes, label = 'ফোকাস টাইমার') {
+  timerState.running = false;
+  timerState.mode = 'custom';
+  timerState.label = label;
+  timerState.totalSec = minutes * 60;
+  timerState.remainingSec = minutes * 60;
+  timerState.endAt = null;
+  timerState.lastNotifMin = -1;
+  saveTimerState();
+  requestWakeLock(false);
+  closeTaggedNotification('study-live-timer');
+  renderToday();
+}
+
+function loadCurrentSessionToTimer(autoStart = false) {
+  const idx = getCurrentBlock();
+  const block = idx >= 0 ? SCHEDULE[idx] : null;
+  if (!block) return;
+  const rem = getCurrentBlockRemainingSec(block);
+  const total = blockDurationMin(block) * 60;
+  timerState.mode = 'session';
+  timerState.label = block.title;
+  timerState.totalSec = Math.max(60, total);
+  timerState.remainingSec = Math.max(60, rem);
+  timerState.running = false;
+  timerState.endAt = null;
+  timerState.lastNotifMin = -1;
+  saveTimerState();
+  if (autoStart) startPauseTimer();
+  else renderToday();
+}
+
+function startPauseTimer() {
+  if (timerState.running) {
+    // Pause
+    timerState.running = false;
+    timerState.endAt = null;
+    saveTimerState();
+    requestWakeLock(false);
+    closeTaggedNotification('study-live-timer');
+  } else {
+    // Start / Resume
+    if (timerState.remainingSec <= 0) {
+      timerState.remainingSec = timerState.totalSec;
+    }
+    timerState.running = true;
+    timerState.endAt = Date.now() + timerState.remainingSec * 1000;
+    timerState.lastNotifMin = -1;
+    saveTimerState();
+    requestWakeLock(true);
+    pushLiveTimerNotification(true);
+  }
+  renderToday();
+}
+
+function resetTimer() {
+  timerState.running = false;
+  timerState.remainingSec = timerState.totalSec;
+  timerState.endAt = null;
+  timerState.lastNotifMin = -1;
+  saveTimerState();
+  requestWakeLock(false);
+  closeTaggedNotification('study-live-timer');
+  renderToday();
+}
+
+function pushLiveTimerNotification(force = false) {
+  if (!state.notif.enabled || !state.notif.liveTimerNotif || getNotifPermission() !== 'granted') return;
+  const remMin = Math.ceil(timerState.remainingSec / 60);
+  if (!force && remMin === timerState.lastNotifMin) return;
+  timerState.lastNotifMin = remMin;
+
+  const elapsed = timerState.totalSec - timerState.remainingSec;
+  const pct = timerState.totalSec > 0 ? Math.round((elapsed / timerState.totalSec) * 100) : 0;
+  sendChromeNotification(`⏱ ${timerState.label} — বাকি ${toBn(remMin)} মি.`, {
+    body: `${makeTextBar(pct, 10)} · ফোকাস ধরে রাখো!`,
+    tag: 'study-live-timer',
+    silent: true,
+    renotify: false,
+    actions: [
+      { action: 'pause-timer', title: '⏸ পজ' },
+      { action: 'open', title: '📱 অ্যাপ খোলো' },
+    ],
+  });
+}
+
+function tickTimer() {
+  // Update live countdown UI in-place without re-rendering whole page every second
+  const idx = getCurrentBlock();
+  const block = idx >= 0 ? SCHEDULE[idx] : null;
+  const curRemEl = document.getElementById('liveBlockCountdown');
+  if (curRemEl && block) {
+    curRemEl.textContent = `বাকি ${fmtClock(getCurrentBlockRemainingSec(block))}`;
+  }
+
+  if (timerState.running && timerState.endAt) {
+    const left = Math.max(0, Math.ceil((timerState.endAt - Date.now()) / 1000));
+    timerState.remainingSec = left;
+
+    const clockEl = document.getElementById('focusTimerClock');
+    const barEl = document.getElementById('focusTimerBar');
+    if (clockEl) clockEl.textContent = fmtClock(left);
+    if (barEl && timerState.totalSec > 0) {
+      const pct = Math.min(100, Math.round(((timerState.totalSec - left) / timerState.totalSec) * 100));
+      barEl.style.width = `${pct}%`;
+    }
+
+    if (left > 0) {
+      pushLiveTimerNotification(false);
+    } else {
+      // Timer finished!
+      timerState.running = false;
+      timerState.endAt = null;
+      saveTimerState();
+      requestWakeLock(false);
+      closeTaggedNotification('study-live-timer');
+      playChime('done');
+      vibrateDevice([300, 120, 300, 120, 300]);
+
+      if (state.notif.enabled && getNotifPermission() === 'granted') {
+        sendChromeNotification(`🎉 টাইমার শেষ: ${timerState.label}`, {
+          body: 'দারুণ! এখন ৫ মিনিট ব্রেক নাও অথবা পরের সেশন শুরু করো।',
+          tag: 'study-timer-done',
+          requireInteraction: true,
+          vibrate: [300, 120, 300, 120, 300],
+          actions: [
+            { action: 'start-break', title: '☕ ৫ মি. ব্রেক' },
+            { action: 'restart-timer', title: '🔁 আবার শুরু' },
+          ],
+        });
+      }
+      renderToday();
+    }
+  }
+
+  checkScheduleNotifications();
+}
+
+// Handle actions triggered from Chrome Notification buttons (via SW postMessage or URL params)
+function handleNotificationAction(action, data = {}) {
+  if (action === 'mark-done' && data.blockId) {
+    const todayMap = getTodaySchedule();
+    todayMap[data.blockId] = true;
+    saveLocal();
+    updateAppBadge();
+    renderToday();
+  } else if (action === 'snooze-5') {
+    setTimerPreset(5, 'স্নুজ রিমাইন্ডার');
+    startPauseTimer();
+  } else if (action === 'start-session-timer') {
+    loadCurrentSessionToTimer(true);
+  } else if (action === 'start-break') {
+    setTimerPreset(5, '৫ মি. ব্রেক');
+    startPauseTimer();
+  } else if (action === 'restart-timer') {
+    timerState.remainingSec = timerState.totalSec;
+    startPauseTimer();
+  } else if (action === 'pause-timer' && timerState.running) {
+    startPauseTimer();
+  }
+}
+
+// ═══════════════════════════════════════════════════════
 // TOGGLE ACTIONS
 // ═══════════════════════════════════════════════════════
 function toggleSchedule(id) {
   const todayMap = getTodaySchedule();
   todayMap[id] = !todayMap[id];
   saveLocal();
+  updateAppBadge();
   renderToday();
 }
 
@@ -150,25 +675,25 @@ function resetTodayProgress() {
   if (confirm('আজকের progress রিসেট করবো?')) {
     state.daily[todayKey()] = {};
     saveLocal();
+    updateAppBadge();
     renderToday();
   }
 }
 
 // ═══════════════════════════════════════════════════════
-// RENDER TODAY
+// RENDER TODAY (Stats + Focus Timer + Chrome Notif Panel + Routine)
 // ═══════════════════════════════════════════════════════
 function renderToday() {
   const todayMap = getTodaySchedule();
   const nowIdx = getCurrentBlock();
+  const curBlock = nowIdx >= 0 ? SCHEDULE[nowIdx] : null;
   let doneC = 0;
   let studyMin = 0;
   let targetMin = 0;
   const studySubjs = ['math', 'phys', 'chem', 'bio', 'any'];
 
   SCHEDULE.forEach(b => {
-    const dur = toMin(b.end) > toMin(b.time)
-      ? toMin(b.end) - toMin(b.time)
-      : (1440 - toMin(b.time) + toMin(b.end));
+    const dur = blockDurationMin(b);
     if (studySubjs.includes(b.subj)) targetMin += dur;
     if (todayMap[b.id]) {
       doneC++;
@@ -178,6 +703,11 @@ function renderToday() {
 
   const total = SCHEDULE.length;
   const pct = Math.round((doneC / total) * 100);
+  const timerPct = timerState.totalSec > 0
+    ? Math.min(100, Math.round(((timerState.totalSec - timerState.remainingSec) / timerState.totalSec) * 100))
+    : 0;
+  const perm = getNotifPermission();
+  const notifActive = state.notif.enabled && perm === 'granted';
 
   let html = `
   <div class="grid grid-cols-3 gap-2 mb-3">
@@ -194,6 +724,8 @@ function renderToday() {
       <div class="text-xs text-gray-400 mt-0.5">পড়াশোনা</div>
     </div>
   </div>
+
+  <!-- Progress & Live Clock Card -->
   <div class="bg-gray-900 rounded-xl px-4 py-3 mb-3 border border-gray-800/80">
     <div class="flex justify-between text-xs mb-2">
       <span class="text-gray-300 font-medium">${bnDateStr()}</span>
@@ -202,14 +734,82 @@ function renderToday() {
     <div class="h-1.5 bg-gray-800 rounded-full overflow-hidden">
       <div class="h-full bg-violet-500 rounded-full transition-all duration-500" style="width:${pct}%"></div>
     </div>
-    <div class="flex items-center justify-between mt-2 text-xs text-gray-400">
+    <div class="flex items-center justify-between mt-2 text-xs text-gray-400 gap-2 flex-wrap">
       <div class="flex items-center gap-1.5">
         <span class="live-dot inline-block w-1.5 h-1.5 rounded-full bg-green-400"></span>
         <span>এখন ${nowStr12()}</span>
+        ${curBlock ? `<span class="text-violet-300 font-medium">· <span id="liveBlockCountdown">বাকি ${fmtClock(getCurrentBlockRemainingSec(curBlock))}</span></span>` : ''}
       </div>
-      <span class="text-gray-500">${APP_CONFIG.sunriseNote}</span>
+      <span class="text-gray-500 text-[11px]">${APP_CONFIG.sunriseNote}</span>
     </div>
   </div>
+
+  <!-- Focus Timer & Chrome Notification Control Card -->
+  <div class="bg-gray-900 rounded-xl p-3.5 mb-3 border border-violet-500/30">
+    <div class="flex items-center justify-between gap-2 mb-2.5">
+      <div class="min-w-0">
+        <div class="text-xs text-violet-300 font-semibold flex items-center gap-1.5">
+          <span>⏱</span>
+          <span class="truncate">${timerState.label}</span>
+        </div>
+        <div id="focusTimerClock" class="text-2xl font-black tracking-wider text-white mt-0.5 font-mono">${fmtClock(timerState.remainingSec)}</div>
+      </div>
+      <div class="flex items-center gap-1.5 flex-shrink-0">
+        <button onclick="startPauseTimer()" class="px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${timerState.running ? 'bg-amber-500 text-black' : 'bg-violet-600 text-white'}">
+          ${timerState.running ? '⏸ পজ' : '▶ শুরু'}
+        </button>
+        <button onclick="resetTimer()" class="px-2.5 py-2 rounded-xl text-xs font-semibold bg-gray-800 text-gray-300">↺</button>
+        <button onclick="toggleNotifPanel()" class="px-2.5 py-2 rounded-xl text-xs font-semibold border transition-all ${notifActive ? 'bg-green-500/15 text-green-300 border-green-500/40' : 'bg-gray-800 text-gray-400 border-gray-700'}" title="Chrome Notification Settings">
+          🔔${notifActive ? '' : '!'}
+        </button>
+      </div>
+    </div>
+
+    <div class="h-1 bg-gray-800 rounded-full overflow-hidden mb-2.5">
+      <div id="focusTimerBar" class="h-full bg-gradient-to-r from-violet-500 to-green-400 transition-all duration-300" style="width:${timerPct}%"></div>
+    </div>
+
+    <!-- Quick Presets -->
+    <div class="flex gap-1.5 overflow-x-auto pb-0.5">
+      <button onclick="loadCurrentSessionToTimer(false)" class="flex-shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-violet-500/20 text-violet-300 border border-violet-500/30">📌 বর্তমান সেশন</button>
+      <button onclick="setTimerPreset(25,'পোমোডোরো (২৫ মি.)')" class="flex-shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-gray-800 text-gray-300">২৫ মি.</button>
+      <button onclick="setTimerPreset(50,'ডিপ ফোকাস (৫০ মি.)')" class="flex-shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-gray-800 text-gray-300">৫০ মি.</button>
+      <button onclick="setTimerPreset(15,'দ্রুত রিভিশন (১৫ মি.)')" class="flex-shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-gray-800 text-gray-300">১৫ মি.</button>
+      <button onclick="setTimerPreset(5,'ছোট ব্রেক (৫ মি.)')" class="flex-shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-gray-800 text-gray-300">৫ মি. ব্রেক</button>
+    </div>
+
+    ${state.notif.panelOpen ? `
+    <div class="mt-3 pt-3 border-t border-gray-800 space-y-2 fade-in">
+      <div class="flex items-center justify-between">
+        <div>
+          <div class="text-xs font-bold text-gray-200">Chrome Notifications</div>
+          <div class="text-[11px] text-gray-500">স্ট্যাটাস: ${perm === 'granted' ? (state.notif.enabled ? 'চালু আছে' : 'পারমিশন আছে (বন্ধ)') : perm === 'denied' ? 'ব্লক করা (Site Settings থেকে Allow করো)' : perm === 'unsupported' ? 'সাপোর্ট নেই' : 'অনুমতি দেওয়া হয়নি'}</div>
+        </div>
+        ${perm !== 'granted'
+          ? `<button onclick="enableNotifications()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-violet-600 text-white">চালু করো</button>`
+          : `<button onclick="sendTestNotification()" class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-gray-800 text-violet-300 border border-violet-500/30">টেস্ট 🔔</button>`
+        }
+      </div>
+
+      <div class="grid grid-cols-1 gap-1.5 text-xs">
+        ${[
+          ['enabled', 'মাস্টার নোটিফিকেশন চালু রাখো'],
+          ['sessionStart', 'নতুন সেশন শুরু হলে অ্যালার্ট'],
+          ['preAlert', '৫ মিনিট আগে প্রি-রিমাইন্ডার'],
+          ['sessionEnd', 'সেশন শেষে চেক-ইন (✅ বাটনসহ)'],
+          ['liveTimerNotif', 'নোটিফিকেশন বারে লাইভ টাইমার প্রগ্রেস'],
+          ['soundVibrate', 'সাউন্ড (Chime) ও ভাইব্রেশন'],
+        ].map(([k, lbl]) => `
+          <label class="flex items-center justify-between bg-gray-800/60 rounded-lg px-2.5 py-2 cursor-pointer">
+            <span class="text-gray-300">${lbl}</span>
+            <input type="checkbox" ${state.notif[k] ? 'checked' : ''} onchange="toggleNotifPref('${k}')">
+          </label>
+        `).join('')}
+      </div>
+    </div>` : ''}
+  </div>
+
+  <!-- Routine List -->
   <div class="space-y-2">`;
 
   SCHEDULE.forEach((b, i) => {
@@ -435,13 +1035,22 @@ function renderActive() {
 }
 
 // ═══════════════════════════════════════════════════════
-// SERVICE WORKER REGISTRATION
+// SERVICE WORKER REGISTRATION & ACTION LISTENER
 // ═══════════════════════════════════════════════════════
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js')
-      .then(r => console.log('SW registered:', r.scope))
+      .then(r => {
+        swReg = r;
+        console.log('SW registered:', r.scope);
+      })
       .catch(e => console.log('SW error:', e));
+  });
+
+  navigator.serviceWorker.addEventListener('message', e => {
+    if (e.data && e.data.type === 'NOTIF_ACTION') {
+      handleNotificationAction(e.data.action, e.data.data);
+    }
   });
 }
 
@@ -449,7 +1058,20 @@ if ('serviceWorker' in navigator) {
 // BOOT
 // ═══════════════════════════════════════════════════════
 loadLocal();
+
+// Process notification action passed via URL query (when app was closed)
+try {
+  const urlParams = new URLSearchParams(location.search);
+  const notifAction = urlParams.get('notifAction');
+  const blockId = urlParams.get('blockId');
+  if (notifAction) {
+    handleNotificationAction(notifAction, { blockId });
+    history.replaceState(null, '', location.pathname + location.hash);
+  }
+} catch (e) {}
+
 renderActive();
+updateAppBadge();
 
 const validTabs = ['today', 'syllabus', 'week', 'phase', 'rules'];
 const hashTab = location.hash.replace('#', '');
@@ -462,7 +1084,13 @@ window.addEventListener('hashchange', () => {
 });
 
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) renderToday();
+  if (!document.hidden) {
+    tickTimer();
+    renderToday();
+    if (timerState.running) requestWakeLock(true);
+  }
 });
 
+// 1-second tick for live countdown & focus timer; 60-second full card refresh
+setInterval(tickTimer, 1000);
 setInterval(() => { renderToday(); }, 60000);
