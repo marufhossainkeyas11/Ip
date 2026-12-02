@@ -1,468 +1,338 @@
 // ═══════════════════════════════════════════════════════
-// STATE — localStorage with date-keyed daily schedule
+// DATA — Bangladesh HSC Study Tracker
+// রুটিন, সিলেবাস বা ফেজ এডিট করতে শুধু এই ফাইলটা পরিবর্তন করলেই হবে
 // ═══════════════════════════════════════════════════════
-let state = { daily: {}, syllabus: {} };
-let activeTab = 'today';
-let syllabusFilter = 'all';
-let syllabusStarFilter = 0;
 
-function todayKey() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
+const APP_CONFIG = {
+  sunriseNote: 'সূর্যোদয় ~৬:২৪ AM · পড়া শুরু ৭:০০ AM',
+  phaseStartDate: [2026, 11, 1], // [Year, MonthIndex (0-11), Day] -> Dec 1, 2026
+  totalPlanDays: 45,
+};
 
-function getTodaySchedule() {
-  const k = todayKey();
-  if (!state.daily[k]) state.daily[k] = {};
-  return state.daily[k];
-}
+// প্রতিটা স্লটে চাইলে optional `details: ['পয়েন্ট ১', 'পয়েন্ট ২']` যোগ করতে পারবে
+const SCHEDULE = [
+  {
+    id: 's0',
+    time: '06:00',
+    end: '06:30',
+    title: 'ঘুম থেকে উঠো + ফজর নামাজ',
+    sub: 'সূর্যোদয় ৬:২৪ — এর আগেই ফজর, ফ্রেশ হও ও পানি খাও',
+    subj: 'break',
+    details: [],
+  },
+  {
+    id: 's1',
+    time: '06:30',
+    end: '07:00',
+    title: 'সকালের নাস্তা',
+    sub: 'হালকা নাস্তা + চা, Phone দূরে রাখো',
+    subj: 'break',
+    details: [],
+  },
+  {
+    id: 's2',
+    time: '07:00',
+    end: '08:30',
+    title: 'Math 1st Session',
+    sub: 'Recorded class + খাতায় করো',
+    subj: 'math',
+    details: [],
+  },
+  {
+    id: 's3',
+    time: '08:30',
+    end: '10:00',
+    title: 'Physics Session',
+    sub: 'Recorded class + নিজে লিখো',
+    subj: 'phys',
+    details: [],
+  },
+  {
+    id: 's4',
+    time: '10:00',
+    end: '10:15',
+    title: 'ছোট Break',
+    sub: 'পানি খাও, চোখ বিশ্রাম দাও',
+    subj: 'break',
+    details: [],
+  },
+  {
+    id: 's5',
+    time: '10:15',
+    end: '11:45',
+    title: 'Math Practice',
+    sub: 'Board question (CQ + MCQ) — বিগত ৫ বছর',
+    subj: 'math',
+    details: [],
+  },
+  {
+    id: 's6',
+    time: '11:45',
+    end: '13:00',
+    title: 'Chemistry Session',
+    sub: 'Recorded class + নোট',
+    subj: 'chem',
+    details: [],
+  },
+  {
+    id: 's7',
+    time: '13:00',
+    end: '14:30',
+    title: 'জোহর + দুপুরের খাবার + ঘুম',
+    sub: 'Brain reset — mandatory power nap',
+    subj: 'break',
+    details: [],
+  },
+  {
+    id: 's8',
+    time: '14:30',
+    end: '15:45',
+    title: 'Physics Practice',
+    sub: 'Board question (CQ + MCQ)',
+    subj: 'phys',
+    details: [],
+  },
+  {
+    id: 's9',
+    time: '15:45',
+    end: '16:05',
+    title: 'আসর নামাজ + Break',
+    sub: 'নামাজ ও হালকা হাঁটা',
+    subj: 'break',
+    details: [],
+  },
+  {
+    id: 's10',
+    time: '16:05',
+    end: '17:10',
+    title: 'Chemistry Practice',
+    sub: 'Board question + নোট review',
+    subj: 'chem',
+    details: [],
+  },
+  {
+    id: 's11',
+    time: '17:10',
+    end: '17:30',
+    title: 'মাগরিব নামাজ + Break',
+    sub: 'সূর্যাস্ত ~৫:১১ — নামাজ ও হালকা নাস্তা',
+    subj: 'break',
+    details: [],
+  },
+  {
+    id: 's12',
+    time: '17:30',
+    end: '18:45',
+    title: 'Biology Session',
+    sub: 'Recorded class — ⭐⭐⭐ chapter',
+    subj: 'bio',
+    details: [],
+  },
+  {
+    id: 's13',
+    time: '18:45',
+    end: '19:15',
+    title: 'এশা নামাজ + Break',
+    sub: 'নামাজ, হাঁটো ও phone রাখো',
+    subj: 'break',
+    details: [],
+  },
+  {
+    id: 's14',
+    time: '19:15',
+    end: '20:30',
+    title: 'Math 2nd Session',
+    sub: 'নতুন chapter / weak topic',
+    subj: 'math',
+    details: [],
+  },
+  {
+    id: 's15',
+    time: '20:30',
+    end: '21:00',
+    title: 'রাতের খাওয়া',
+    sub: 'পরিবারের সাথে খাওয়া, screen-free',
+    subj: 'break',
+    details: [],
+  },
+  {
+    id: 's16',
+    time: '21:00',
+    end: '22:00',
+    title: 'Revision Session',
+    sub: 'আজকের সব topic quick review',
+    subj: 'any',
+    details: [],
+  },
+  {
+    id: 's17',
+    time: '22:00',
+    end: '22:30',
+    title: 'পরদিনের Plan',
+    sub: 'কোন topic, কোন class লিখে রাখো',
+    subj: 'break',
+    details: [],
+  },
+  {
+    id: 's18',
+    time: '22:30',
+    end: '06:00',
+    title: 'ঘুম',
+    sub: '৭.৫ ঘণ্টা — mandatory',
+    subj: 'break',
+    details: [],
+  },
+];
 
-function loadLocal() {
-  try {
-    const raw = JSON.parse(localStorage.getItem('study_state') || '{}');
-    state.syllabus = raw.syllabus || {};
-    state.daily = raw.daily || {};
-    // Migrate legacy flat state.schedule into today's date key once
-    if (raw.schedule && Object.keys(raw.schedule).length && !Object.keys(state.daily).length) {
-      state.daily[todayKey()] = raw.schedule;
+// NCTB Bangladesh HSC Science Syllabus (1st & 2nd Paper)
+const SYLLABUS = {
+  math: {
+    label: 'Higher Math', icon: '📐', color: 'math',
+    sections: {
+      '1st Paper (উচ্চতর গণিত ১ম পত্র)': [
+        {id:'m1', stars:3, name:'ম্যাট্রিক্স ও নির্ণায়ক', basic:'যোগ-বিয়োগ, গুণ, নির্ণায়কের ধর্ম', adv:"Inverse matrix, Cramer's rule"},
+        {id:'m2', stars:3, name:'সরলরেখা', basic:'দুই বিন্দুর দূরত্ব, ঢাল (slope)', adv:'লম্বদূরত্ব, দুই সরলরেখার মধ্যবর্তী কোণ'},
+        {id:'m3', stars:3, name:'সংযুক্ত কোণের ত্রিকোণমিতিক অনুপাত', basic:'sin/cos/tan compound angles', adv:'Product-to-sum, অভেদাবলি প্রমাণ'},
+        {id:'m4', stars:3, name:'অন্তরীকরণ', basic:'লিমিট, মূল নিয়মে অন্তরজ, dy/dx', adv:'Chain rule, লঘুমান-গুরুমান, স্পর্শক'},
+        {id:'m5', stars:3, name:'যোগজীকরণ', basic:'মৌলিক সূত্র, প্রতিস্থাপন পদ্ধতি', adv:'By parts, নির্দিষ্ট যোগজ, ক্ষেত্রফল'},
+        {id:'m6', stars:2, name:'ভেক্টর', basic:'ডট ও ক্রস গুণন', adv:'লম্ব অভিক্ষেপ, সামান্তরিক/ত্রিভুজের ক্ষেত্রফল'},
+        {id:'m7', stars:2, name:'বৃত্ত', basic:'সাধারণ ও প্রমিত সমীকরণ', adv:'স্পর্শক, অভিলম্ব, ছেদবিন্দুগামী বৃত্ত'},
+        {id:'m8', stars:1, name:'বিন্যাস ও সমাবেশ', basic:'nPr, nCr মৌলিক ধারণা', adv:'শর্তসাপেক্ষ বিন্যাস, দল গঠন'},
+      ],
+      '2nd Paper (উচ্চতর গণিত ২য় পত্র)': [
+        {id:'m9',  stars:3, name:'জটিল সংখ্যা', basic:'a+ib, মডুলাস ও আর্গুমেন্ট', adv:'এককের ঘনমূল, বর্গমূল ও সঞ্চারপথ'},
+        {id:'m10', stars:3, name:'কণিক', basic:'পরাবৃত্ত, উপবৃত্ত, অধিবৃত্ত', adv:'উপকেন্দ্র, নিয়ামক, উপকেন্দ্রিক লম্ব'},
+        {id:'m11', stars:3, name:'বিপরীত ত্রিকোণমিতিক ফাংশন ও সমীকরণ', basic:'sin⁻¹x, tan⁻¹x সূত্র', adv:'সাধারণ সমাধান (nπ ± α)'},
+        {id:'m12', stars:2, name:'বহুপদী ও বহুপদী সমীকরণ', basic:'মূল-সহগ সম্পর্ক, নিশ্চায়ক', adv:'প্রতিসম রাশি, সাধারণ মূল'},
+        {id:'m13', stars:2, name:'স্থিতিবিদ্যা', basic:'বলের সামান্তরিক সূত্র, লম্বাংশ', adv:'লামির উপপাদ্য, সদৃশ সমান্তরাল বল'},
+        {id:'m14', stars:2, name:'সমতলে বস্তুকণার গতি', basic:'আপেক্ষিক বেগ, প্রাস (Projectile)', adv:'সর্বোচ্চ উচ্চতা, পাল্লা, স্রোত-নৌকা'},
+        {id:'m15', stars:2, name:'বিস্তার পরিমাপ ও সম্ভাবনা', basic:'P(A), P(A∪B), পরিমিত ব্যবধান', adv:'শর্তাধীন সম্ভাবনা, বর্জনশীল ঘটনা'},
+        {id:'m16', stars:1, name:'যোগাশ্রয়ী প্রোগ্রাম', basic:'অসমতার লেখচিত্র', adv:'সম্ভাব্য ক্ষেত্র, অভীষ্ট ফাংশনের চরম মান'},
+      ]
     }
-  } catch (e) {
-    state = { daily: {}, syllabus: {} };
-  }
-}
-
-function saveLocal() {
-  try {
-    const keys = Object.keys(state.daily).sort();
-    if (keys.length > 30) {
-      keys.slice(0, keys.length - 30).forEach(k => delete state.daily[k]);
+  },
+  phys: {
+    label: 'Physics', icon: '⚡', color: 'phys',
+    sections: {
+      '1st Paper (পদার্থবিজ্ঞান ১ম পত্র)': [
+        {id:'p1', stars:3, name:'ভেক্টর', basic:'ভেক্টর যোগ, ডট ও ক্রস গুণন', adv:'নদী-নৌকা, বৃষ্টি-ছাতা, গ্র্যাডিয়েন্ট/ডাইভারজেন্স'},
+        {id:'p2', stars:3, name:'নিউটনীয় বলবিদ্যা', basic:'F=ma, ভরবেগ সংরক্ষণ, জড়তার ভ্রামক', adv:'সংঘর্ষ, কেন্দ্রমুখী বল, রাস্তার ব্যাংকিং'},
+        {id:'p3', stars:3, name:'কাজ, শক্তি ও ক্ষমতা', basic:'W=F·s, KE=½mv², কর্মদক্ষতা', adv:'শক্তির সংরক্ষণশীলতা, স্প্রিং বল, কূপ/পাম্প'},
+        {id:'p4', stars:2, name:'মহাকর্ষ ও অভিকর্ষ', basic:'g-এর পরিবর্তন, মুক্তিবেগ', adv:'কৃত্রিম উপগ্রহ, কেপলারের সূত্র, মহাকর্ষীয় বিভব'},
+        {id:'p5', stars:2, name:'পদার্থের গাঠনিক ধর্ম', basic:'পীড়ন, বিকৃতি, ইয়াং গুণাঙ্ক', adv:'পয়সনের অনুপাত, পৃষ্ঠটান, সান্দ্রতা'},
+        {id:'p6', stars:2, name:'পর্যাবৃত্ত গতি', basic:'SHM সমীকরণ, সরল দোলক T=2π√(L/g)', adv:'পাহাড়/ঘড়ির দোলনকাল, মোট শক্তি'},
+        {id:'p7', stars:2, name:'আদর্শ গ্যাস ও গ্যাসের গতিতত্ত্ব', basic:'PV=nRT, rms বেগ', adv:'শিশিরাঙ্ক ও আপেক্ষিক আর্দ্রতা (হাইগ্রোমিটার)'},
+        {id:'p8', stars:1, name:'তরঙ্গ', basic:'অগ্রগামী ও স্থির তরঙ্গ', adv:'বীট (Beat), তীব্রতা ও তীব্রতা লেভেল (dB)'},
+      ],
+      '2nd Paper (পদার্থবিজ্ঞান ২য় পত্র)': [
+        {id:'p9',  stars:3, name:'তাপগতিবিদ্যা', basic:'১ম ও ২য় সূত্র, সমোষ্ণ ও রুদ্ধতাপীয়', adv:'কার্নো ইঞ্জিন, কর্মদক্ষতা, এনট্রপি'},
+        {id:'p10', stars:3, name:'স্থির তড়িৎ', basic:'কুলম্বের সূত্র, তড়িৎ প্রাবল্য ও বিভব', adv:'গাউসের সূত্র, ধারক (Capacitor) ও সঞ্চিত শক্তি'},
+        {id:'p11', stars:3, name:'চল তড়িৎ', basic:'ওহমের সূত্র, রোধের শ্রেণী ও সমান্তরাল', adv:'কির্শফের সূত্র, হুইটস্টোন ব্রিজ, শান্ট'},
+        {id:'p12', stars:3, name:'ভৌত আলোকবিজ্ঞান', basic:'তরঙ্গমুখ, ইয়ং-এর দ্বি-চিড় পরীক্ষা', adv:'অপবর্তন গ্রেটিং, সমবর্তন'},
+        {id:'p13', stars:3, name:'সেমিকন্ডাক্টর ও ইলেকট্রনিক্স', basic:'p-n জংশন ডায়োড, রেকটিফায়ার', adv:'ট্রানজিস্টর, লজিক গেইট (AND, OR, NAND)'},
+        {id:'p14', stars:2, name:'আধুনিক পদার্থবিজ্ঞানের সূচনা', basic:'আপেক্ষিকতা, ফটোতড়িৎ ক্রিয়া', adv:'ডি-ব্রগলি তরঙ্গদৈর্ঘ্য, কম্পটন ক্রিয়া'},
+        {id:'p15', stars:2, name:'পরমাণুর মডেল ও নিউক্লিয়ার পদার্থবিজ্ঞান', basic:'বোর মডেল, তেজস্ক্রিয় ক্ষয়', adv:'অর্ধায়ু, ভর ত্রুটি ও বন্ধন শক্তি'},
+        {id:'p16', stars:1, name:'জ্যামিতিক আলোকবিজ্ঞান', basic:'প্রতিসরণ, প্রিজম, লেন্স সূত্র', adv:'অণুবীক্ষণ ও দূরবীক্ষণ যন্ত্র'},
+      ]
     }
-    localStorage.setItem('study_state', JSON.stringify(state));
-    document.getElementById('syncStatus').innerHTML =
-      `<span class="live-dot inline-block w-1.5 h-1.5 rounded-full bg-green-400"></span> saved`;
-  } catch (e) {
-    document.getElementById('syncStatus').innerHTML =
-      `<span class="inline-block w-1.5 h-1.5 rounded-full bg-red-400"></span> error`;
-  }
-}
-
-// ═══════════════════════════════════════════════════════
-// HELPERS
-// ═══════════════════════════════════════════════════════
-const BN_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
-function toBn(val) {
-  return String(val).replace(/\d/g, d => BN_DIGITS[d]);
-}
-
-function toMin(t) {
-  const [h, m] = t.split(':').map(Number);
-  return h * 60 + m;
-}
-
-function fmtRange(s, e) {
-  const [sh] = s.split(':').map(Number);
-  const [eh] = e.split(':').map(Number);
-  const sSuf = sh >= 12 ? 'PM' : 'AM';
-  const eSuf = eh >= 12 ? 'PM' : 'AM';
-  const s12 = (sh % 12 || 12) + ':' + s.split(':')[1];
-  const e12 = (eh % 12 || 12) + ':' + e.split(':')[1];
-  return sSuf === eSuf ? `${s12}–${e12} ${eSuf}` : `${s12} ${sSuf}–${e12} ${eSuf}`;
-}
-
-function nowMin() {
-  const d = new Date();
-  return d.getHours() * 60 + d.getMinutes();
-}
-
-function nowStr12() {
-  const d = new Date();
-  let h = d.getHours();
-  const m = String(d.getMinutes()).padStart(2, '0');
-  const suf = h >= 12 ? 'PM' : 'AM';
-  h = h % 12 || 12;
-  return `${h}:${m} ${suf}`;
-}
-
-function bnDay() {
-  return ['রবি', 'সোম', 'মঙ্গল', 'বুধ', 'বৃহঃ', 'শুক্র', 'শনি'][new Date().getDay()];
-}
-
-function bnDateStr() {
-  const d = new Date();
-  const days = ['রবিবার', 'সোমবার', 'মঙ্গলবার', 'বুধবার', 'বৃহস্পতিবার', 'শুক্রবার', 'শনিবার'];
-  const months = ['জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর'];
-  return `${days[d.getDay()]}, ${toBn(d.getDate())} ${months[d.getMonth()]}`;
-}
-
-function getCurrentBlock() {
-  const now = nowMin();
-  for (let i = 0; i < SCHEDULE.length; i++) {
-    const s = toMin(SCHEDULE[i].time);
-    const e = toMin(SCHEDULE[i].end);
-    if (e <= s) {
-      if (now >= s || now < e) return i;
-    } else {
-      if (now >= s && now < e) return i;
+  },
+  chem: {
+    label: 'Chemistry', icon: '🧪', color: 'chem',
+    sections: {
+      '1st Paper (রসায়ন ১ম পত্র)': [
+        {id:'c1', stars:3, name:'গুণগত রসায়ন', basic:'বোর মডেল, কোয়ান্টাম সংখ্যা, দ্রাব্যতা', adv:'Ksp, আয়ন শনাক্তকরণ, বর্ণালি'},
+        {id:'c2', stars:3, name:'মৌলের পর্যায়বৃত্ত ধর্ম ও রাসায়নিক বন্ধন', basic:'আয়নীকরণ শক্তি, তড়িৎ ঋণাত্মকতা', adv:'সংকরায়ন (sp, sp², sp³), VSEPR, ফাজানের নীতি'},
+        {id:'c3', stars:3, name:'রাসায়নিক পরিবর্তন', basic:'Kp, Kc, লা-শাতেলিয়ার নীতি', adv:'pH, বাফার দ্রবণ, হেন্ডারসন সমীকরণ'},
+        {id:'c4', stars:1, name:'কর্মমুখী রসায়ন', basic:'খাদ্য সংরক্ষণ, ভিনেগার প্রস্তুতি', adv:'সাসপেনশন ও কোলয়েড, দুধ-মাখন'},
+      ],
+      '2nd Paper (রসায়ন ২য় পত্র)': [
+        {id:'c5', stars:3, name:'পরিবেশ রসায়ন', basic:'বয়েল-চার্লস, PV=nRT, ডাল্টনের সূত্র', adv:'আদর্শ আচরণ থেকে বিচ্যুতি, এসিড-ক্ষার (ব্রনস্টেড/লুইস), BOD/COD'},
+        {id:'c6', stars:3, name:'জৈব রসায়ন', basic:'IUPAC নামকরণ, সমানুতা, অ্যালকেন-অ্যালকিন', adv:'SN1/SN2, মার্কনিকভ, অ্যারোমেটিক প্রতিস্থাপন, শনাক্তকারী বিক্রিয়া'},
+        {id:'c7', stars:3, name:'পরিমাণগত রসায়ন', basic:'মোল, মোলারিটি, শতকরা সংযুতি', adv:'অম্ল-ক্ষার টাইট্রেশন, জারণ-বিজারণ সমতাকরণ, বিয়ার-ল্যাম্বার্ট'},
+        {id:'c8', stars:2, name:'তড়িৎ রসায়ন', basic:'ফ্যারাডের সূত্র, তড়িৎ বিশ্লেষণ', adv:'কোষ বিভব (E°cell), নার্নস্ট সমীকরণ'},
+        {id:'c9', stars:1, name:'অর্থনৈতিক রসায়ন', basic:'কয়লা, প্রাকৃতিক গ্যাস, সার', adv:'ইউরিয়া, কাঁচ, সিমেন্ট ও পাল্প শিল্প'},
+      ]
+    }
+  },
+  bio: {
+    label: 'Biology', icon: '🌿', color: 'bio',
+    sections: {
+      '1st Paper (জীববিজ্ঞান ১ম পত্র — উদ্ভিদবিজ্ঞান)': [
+        {id:'b1', stars:3, name:'কোষ ও এর গঠন', basic:'কোষীয় অঙ্গাণু, প্লাজমামেমব্রেন', adv:'DNA/RNA গঠন, ট্রান্সক্রিপশন ও ট্রান্সলেশন'},
+        {id:'b2', stars:3, name:'কোষ বিভাজন', basic:'মাইটোসিস ও মিয়োসিসের ধাপ', adv:'ক্রসিং ওভার ও তাৎপর্য'},
+        {id:'b3', stars:2, name:'উদ্ভিদ শারীরতত্ত্ব', basic:'সালোকসংশ্লেষণ ও শ্বসন', adv:'C3 vs C4 চক্র, ক্যালভিন ও ক্রেবস চক্র'},
+        {id:'b4', stars:2, name:'অণুজীব', basic:'ভাইরাস (T2 ফাজ), ব্যাকটেরিয়া', adv:'ম্যালেরিয়া পরজীবীর জীবনচক্র'},
+        {id:'b5', stars:2, name:'টিস্যু ও টিস্যুতন্ত্র', basic:'ভাজক ও স্থায়ী টিস্যু', adv:'একবীজপত্রী ও দ্বিবীজপত্রী মূল/কাণ্ডের প্রস্থচ্ছেদ'},
+        {id:'b6', stars:1, name:'জীবপ্রযুক্তি', basic:'টিস্যু কালচার, রিকম্বিন্যান্ট DNA', adv:'ইনসুলিন উৎপাদন, জিন থেরাপি'},
+      ],
+      '2nd Paper (জীববিজ্ঞান ২য় পত্র — প্রাণিবিজ্ঞান)': [
+        {id:'b7',  stars:3, name:'প্রাণীর পরিচিতি', basic:'হাইড্রা, ঘাসফড়িং, রুই মাছ', adv:'রুই মাছের সংবহন, ঘাসফড়িং-এর রূপান্তর'},
+        {id:'b8',  stars:3, name:'পরিপাক ও শোষণ', basic:'পরিপাক গ্রন্থি ও এনজাইম', adv:'যকৃত ও অগ্ন্যাশয়ের কাজ, স্থূলতা'},
+        {id:'b9',  stars:3, name:'রক্ত ও সঞ্চালন', basic:'রক্তকণিকা, হৃৎপিণ্ডের গঠন', adv:'কার্ডিয়াক চক্র, রক্ত তঞ্চন, ECG'},
+        {id:'b10', stars:2, name:'শ্বসন ও শ্বাসক্রিয়া', basic:'শ্বসনতন্ত্র, গ্যাসীয় বিনিময়', adv:'অক্সিজেন ও CO₂ পরিবহন, সাইনুসাইটিস'},
+        {id:'b11', stars:2, name:'বর্জ্য ও নিষ্কাশন', basic:'নেফ্রনের গঠন, মূত্র তৈরি', adv:'অসমোরেগুলেশন, ডায়ালাইসিস'},
+        {id:'b12', stars:2, name:'জিনতত্ত্ব ও বিবর্তন', basic:'মেন্ডেলের ১ম ও ২য় সূত্র', adv:'সেক্স-লিঙ্কড ইনহেরিট্যান্স, রক্তের গ্রুপ'},
+      ]
     }
   }
-  return -1;
-}
+};
 
-function subjCls(s) {
-  return {
-    math: 'subj-math str-math',
-    phys: 'subj-phys str-phys',
-    chem: 'subj-chem str-chem',
-    bio: 'subj-bio str-bio',
-    any: 'subj-any str-any',
-    break: 'subj-break str-break',
-  }[s] || 'subj-break str-break';
-}
+const WEEK_DATA = [
+  {day:'শনি',  math:'ম্যাট্রিক্স ও নির্ণায়ক', phys:'ভেক্টর ও বলবিদ্যা', chem:'গুণগত রসায়ন', bio:'কোষ ও কোষ বিভাজন'},
+  {day:'রবি',  math:'অন্তরীকরণ', phys:'কাজ-শক্তি-ক্ষমতা', chem:'রাসায়নিক বন্ধন', bio:'উদ্ভিদ শারীরতত্ত্ব'},
+  {day:'সোম',  math:'যোগজীকরণ', phys:'তাপগতিবিদ্যা', chem:'রাসায়নিক পরিবর্তন', bio:'প্রাণীর পরিচিতি'},
+  {day:'মঙ্গল', math:'সরলরেখা ও বৃত্ত', phys:'চল তড়িৎ', chem:'পরিবেশ রসায়ন', bio:'পরিপাক ও শোষণ'},
+  {day:'বুধ',  math:'জটিল সংখ্যা ও কণিক', phys:'স্থির তড়িৎ', chem:'জৈব রসায়ন', bio:'রক্ত ও সঞ্চালন'},
+  {day:'বৃহঃ', math:'ত্রিকোণমিতি ও স্থিতিবিদ্যা', phys:'আধুনিক পদার্থ ও সেমিকন্ডাক্টর', chem:'পরিমাণগত ও তড়িৎ রসায়ন', bio:'জিনতত্ত্ব ও টিস্যুতন্ত্র'},
+  {day:'শুক্র', math:'REVISION (CQ+MCQ)', phys:'Board Q only', chem:'Board Q only', bio:'চিত্র ও Board Q', friday:true},
+];
 
-function subjLabel(s) {
-  return {
-    math: 'Math',
-    phys: 'Physics',
-    chem: 'Chem',
-    bio: 'Bio',
-    any: 'Revision',
-    break: 'Break',
-  }[s] || '—';
-}
+const PHASES = [
+  {
+    num: 1,
+    title: 'Phase 1 — Foundation',
+    dates: '১ – ১৫ ডিসেম্বর',
+    col: '#a78bfa',
+    items: [
+      'শুধু ⭐⭐⭐ chapter (নিশ্চিত প্রশ্ন আসা অধ্যায়)',
+      'Class দেখো + বিগত ৫ বছরের বোর্ড CQ ও MCQ সমাধান',
+      'Math: ম্যাট্রিক্স, সরলরেখা, অন্তরীকরণ, যোগজীকরণ, জটিল সংখ্যা',
+      'Physics: ভেক্টর, নিউটনীয় বলবিদ্যা, কাজ-শক্তি, চল তড়িৎ, সেমিকন্ডাক্টর',
+      'Chemistry: গুণগত রসায়ন, রাসায়নিক পরিবর্তন, জৈব ও পরিমাণগত রসায়ন',
+    ],
+  },
+  {
+    num: 2,
+    title: 'Phase 2 — Build',
+    dates: '১৬ – ৩১ ডিসেম্বর',
+    col: '#60a5fa',
+    items: [
+      '⭐⭐ chapter শুরু ও ১ম-২য় পত্রের বাকি অধ্যায়',
+      'প্রতিদিন minimum ৫টা সৃজনশীল (CQ) + ২৫টা MCQ টাইমার দিয়ে',
+      'Math: বৃত্ত, কণিক, স্থিতিবিদ্যা, গতিবিদ্যা, সম্ভাবনা',
+      'Physics: মহাকর্ষ, পর্যাবৃত্ত গতি, তাপগতিবিদ্যা, ভৌত আলোকবিজ্ঞান',
+      'Chemistry & Bio: পরিবেশ রসায়ন, তড়িৎ রসায়ন, উদ্ভিদ শারীরতত্ত্ব, জিনতত্ত্ব',
+    ],
+  },
+  {
+    num: 3,
+    title: 'Phase 3 — Exam Mode',
+    dates: '১ জানুয়ারি – পরীক্ষা',
+    col: '#34d399',
+    items: [
+      'নতুন কোনো কঠিন টপিক শুরু না',
+      'শুধু বোর্ড প্রশ্ন (সকল বোর্ড) + টেস্ট পেপার ও রিভিশন',
+      'Weak topic ও ফর্মুলা খাতায় বেশি সময়',
+      'প্রতিদিন ঘড়ি ধরে পূর্ণাঙ্গ মডেল টেস্ট (CQ + MCQ)',
+    ],
+  },
+];
 
-// ═══════════════════════════════════════════════════════
-// TOGGLE ACTIONS
-// ═══════════════════════════════════════════════════════
-function toggleSchedule(id) {
-  const todayMap = getTodaySchedule();
-  todayMap[id] = !todayMap[id];
-  saveLocal();
-  renderToday();
-}
-
-function toggleSyllabus(id) {
-  state.syllabus[id] = !state.syllabus[id];
-  saveLocal();
-  renderSyllabus();
-}
-
-function resetTodayProgress() {
-  if (confirm('আজকের progress রিসেট করবো?')) {
-    state.daily[todayKey()] = {};
-    saveLocal();
-    renderToday();
-  }
-}
-
-// ═══════════════════════════════════════════════════════
-// RENDER TODAY
-// ═══════════════════════════════════════════════════════
-function renderToday() {
-  const todayMap = getTodaySchedule();
-  const nowIdx = getCurrentBlock();
-  let doneC = 0;
-  let studyMin = 0;
-  let targetMin = 0;
-  const studySubjs = ['math', 'phys', 'chem', 'bio', 'any'];
-
-  SCHEDULE.forEach(b => {
-    const dur = toMin(b.end) > toMin(b.time)
-      ? toMin(b.end) - toMin(b.time)
-      : (1440 - toMin(b.time) + toMin(b.end));
-    if (studySubjs.includes(b.subj)) targetMin += dur;
-    if (todayMap[b.id]) {
-      doneC++;
-      if (studySubjs.includes(b.subj)) studyMin += dur;
-    }
-  });
-
-  const total = SCHEDULE.length;
-  const pct = Math.round((doneC / total) * 100);
-
-  let html = `
-  <div class="grid grid-cols-3 gap-2 mb-3">
-    <div class="bg-gray-900 rounded-xl p-3 text-center border border-gray-800/80">
-      <div class="text-2xl font-bold text-violet-400">${doneC}</div>
-      <div class="text-xs text-gray-400 mt-0.5">শেষ</div>
-    </div>
-    <div class="bg-gray-900 rounded-xl p-3 text-center border border-gray-800/80">
-      <div class="text-2xl font-bold text-amber-400">${total - doneC}</div>
-      <div class="text-xs text-gray-400 mt-0.5">বাকি</div>
-    </div>
-    <div class="bg-gray-900 rounded-xl p-3 text-center border border-gray-800/80">
-      <div class="text-xl font-bold text-green-400">${(studyMin / 60).toFixed(1)}<span class="text-xs text-gray-500 font-normal">/${(targetMin / 60).toFixed(1)}h</span></div>
-      <div class="text-xs text-gray-400 mt-0.5">পড়াশোনা</div>
-    </div>
-  </div>
-  <div class="bg-gray-900 rounded-xl px-4 py-3 mb-3 border border-gray-800/80">
-    <div class="flex justify-between text-xs mb-2">
-      <span class="text-gray-300 font-medium">${bnDateStr()}</span>
-      <span class="text-violet-400 font-bold">${pct}%</span>
-    </div>
-    <div class="h-1.5 bg-gray-800 rounded-full overflow-hidden">
-      <div class="h-full bg-violet-500 rounded-full transition-all duration-500" style="width:${pct}%"></div>
-    </div>
-    <div class="flex items-center justify-between mt-2 text-xs text-gray-400">
-      <div class="flex items-center gap-1.5">
-        <span class="live-dot inline-block w-1.5 h-1.5 rounded-full bg-green-400"></span>
-        <span>এখন ${nowStr12()}</span>
-      </div>
-      <span class="text-gray-500">${APP_CONFIG.sunriseNote}</span>
-    </div>
-  </div>
-  <div class="space-y-2">`;
-
-  SCHEDULE.forEach((b, i) => {
-    const done = !!todayMap[b.id];
-    const isNow = i === nowIdx;
-    const [badgeCls, strCls] = subjCls(b.subj).split(' ');
-    const detailsHtml = Array.isArray(b.details) && b.details.length
-      ? `<ul class="mt-1.5 space-y-0.5 text-[11px] text-gray-400 list-disc list-inside">${b.details.map(item => `<li>${item}</li>`).join('')}</ul>`
-      : '';
-
-    html += `
-    <div onclick="toggleSchedule('${b.id}')" class="str-left ${strCls} bg-gray-900 rounded-xl p-3 flex items-start gap-3 cursor-pointer transition-all ${done ? 'check-done' : ''} ${isNow ? 'block-now' : ''}">
-      <div class="w-6 h-6 mt-0.5 rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-all ${done ? 'bg-green-500 border-green-500' : 'border-gray-600'}">
-        ${done ? `<svg width="12" height="12" viewBox="0 0 12 12" fill="none"><polyline points="2,6 5,9 10,3" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>` : ''}
-      </div>
-      <div class="flex-1 min-w-0">
-        <div class="flex items-center gap-1.5 flex-wrap">
-          <span class="text-sm font-semibold title-txt leading-tight">${b.title}</span>
-          ${isNow ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-violet-600 text-white font-semibold">চলছে</span>` : ''}
-        </div>
-        ${b.sub !== '—' ? `<div class="text-xs text-gray-400 mt-0.5 leading-snug">${b.sub}</div>` : ''}
-        ${detailsHtml}
-      </div>
-      <div class="text-right flex-shrink-0">
-        <div class="text-[11px] text-gray-400 whitespace-nowrap">${fmtRange(b.time, b.end)}</div>
-        <span class="inline-block mt-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${badgeCls}">${subjLabel(b.subj)}</span>
-      </div>
-    </div>`;
-  });
-
-  html += `</div>
-  <button onclick="resetTodayProgress()" class="mt-3 w-full py-2.5 bg-gray-900 border border-gray-800 rounded-xl text-xs text-gray-400 hover:border-gray-700 transition-all">↺ আজকের progress রিসেট</button>`;
-
-  document.getElementById('page-today').innerHTML = html;
-}
-
-// ═══════════════════════════════════════════════════════
-// RENDER SYLLABUS
-// ═══════════════════════════════════════════════════════
-function renderSyllabus() {
-  const subjects = Object.keys(SYLLABUS);
-  const overview = subjects.map(sk => {
-    const sub = SYLLABUS[sk];
-    let total = 0;
-    let done = 0;
-    Object.values(sub.sections).forEach(arr => arr.forEach(t => {
-      total++;
-      if (state.syllabus[t.id]) done++;
-    }));
-    return { sk, label: sub.label, icon: sub.icon, total, done, pct: total ? Math.round((done / total) * 100) : 0 };
-  });
-
-  const colorMap = { math: 'text-amber-400', phys: 'text-blue-400', chem: 'text-green-400', bio: 'text-pink-400' };
-  const bgMap = { math: 'bg-[#2d1f00]', phys: 'bg-[#001d35]', chem: 'bg-[#002215]', bio: 'bg-[#2a0d1e]' };
-  const borderMap = { math: 'border-amber-400/30', phys: 'border-blue-400/30', chem: 'border-green-400/30', bio: 'border-pink-400/30' };
-
-  let html = `
-  <div class="flex gap-1.5 mb-3 overflow-x-auto pb-1">
-    <button onclick="syllabusFilter='all';renderSyllabus()" class="flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold transition-all ${syllabusFilter === 'all' ? 'bg-violet-600 text-white' : 'bg-gray-800 text-gray-400'}">সব</button>
-    ${subjects.map(sk => `<button onclick="syllabusFilter='${sk}';renderSyllabus()" class="flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold transition-all ${syllabusFilter === sk ? bgMap[sk] + ' ' + colorMap[sk] : 'bg-gray-800 text-gray-400'}">${SYLLABUS[sk].icon} ${SYLLABUS[sk].label}</button>`).join('')}
-  </div>
-  <div class="flex gap-1.5 mb-3 overflow-x-auto">
-    ${[0, 3, 2, 1].map(n => `<button onclick="syllabusStarFilter=${n};renderSyllabus()" class="flex-shrink-0 px-2.5 py-1 rounded-full text-xs font-semibold transition-all ${syllabusStarFilter === n ? 'bg-amber-500/20 text-amber-400 border border-amber-400/40' : 'bg-gray-800 text-gray-400'}">${n === 0 ? 'সব priority' : n === 3 ? '⭐⭐⭐' : n === 2 ? '⭐⭐' : '⭐'}</button>`).join('')}
-  </div>`;
-
-  if (syllabusFilter === 'all' && syllabusStarFilter === 0) {
-    html += `<div class="grid grid-cols-2 gap-2 mb-3">`;
-    overview.forEach(o => {
-      html += `
-      <div class="bg-gray-900 rounded-xl p-3 border ${borderMap[o.sk]} cursor-pointer" onclick="syllabusFilter='${o.sk}';renderSyllabus()">
-        <div class="text-lg mb-1">${o.icon}</div>
-        <div class="text-sm font-semibold ${colorMap[o.sk]}">${o.label}</div>
-        <div class="text-xs text-gray-400 mt-0.5">${o.done}/${o.total} অধ্যায়</div>
-        <div class="h-1 bg-gray-800 rounded-full mt-2 overflow-hidden">
-          <div class="h-full rounded-full transition-all ${colorMap[o.sk].replace('text-', 'bg-')}" style="width:${o.pct}%"></div>
-        </div>
-        <div class="text-xs mt-1 ${colorMap[o.sk]}">${o.pct}%</div>
-      </div>`;
-    });
-    html += `</div>`;
-  }
-
-  subjects.forEach(sk => {
-    if (syllabusFilter !== 'all' && syllabusFilter !== sk) return;
-    const sub = SYLLABUS[sk];
-    Object.entries(sub.sections).forEach(([secName, topics]) => {
-      const filtered = topics.filter(t => syllabusStarFilter === 0 || t.stars === syllabusStarFilter);
-      if (!filtered.length) return;
-      const secDone = filtered.filter(t => state.syllabus[t.id]).length;
-      html += `<div class="mb-3">
-        <div class="flex items-center justify-between text-xs font-bold text-gray-400 tracking-wide mb-2 px-1">
-          <span>${sub.icon} ${secName}</span>
-          <span class="text-gray-500">${secDone}/${filtered.length}</span>
-        </div>
-        <div class="space-y-1.5">`;
-      filtered.forEach(t => {
-        const done = !!state.syllabus[t.id];
-        const starCls = t.stars === 3 ? 'star-3' : t.stars === 2 ? 'star-2' : 'star-1';
-        html += `
-        <div onclick="toggleSyllabus('${t.id}')" class="bg-gray-900 rounded-xl p-3 cursor-pointer transition-all border border-transparent ${done ? 'topic-done' : ''}">
-          <div class="flex items-start gap-2.5">
-            <input type="checkbox" ${done ? 'checked' : ''} onclick="event.stopPropagation();toggleSyllabus('${t.id}')" class="mt-0.5">
-            <div class="flex-1 min-w-0">
-              <div class="flex items-center gap-1.5 flex-wrap">
-                <span class="text-sm font-semibold title-txt">${t.name}</span>
-                <span class="${starCls} text-xs">${'⭐'.repeat(t.stars)}</span>
-              </div>
-              <div class="text-xs text-gray-400 mt-1">Basic: ${t.basic}</div>
-              ${t.adv !== '—' ? `<div class="text-xs text-gray-500 mt-0.5">Adv: ${t.adv}</div>` : ''}
-            </div>
-          </div>
-        </div>`;
-      });
-      html += `</div></div>`;
-    });
-  });
-
-  document.getElementById('page-syllabus').innerHTML = html;
-}
-
-// ═══════════════════════════════════════════════════════
-// RENDER WEEK
-// ═══════════════════════════════════════════════════════
-function renderWeek() {
-  const today = bnDay();
-  let html = `<div class="space-y-2 mb-3">`;
-  WEEK_DATA.forEach(r => {
-    const isToday = r.day === today;
-    html += `<div class="bg-gray-900 rounded-xl p-3 border ${isToday ? 'border-violet-500 bg-[#1e1535]/60' : 'border-gray-800/80'}">
-      <div class="flex items-center justify-between mb-2">
-        <span class="text-sm font-bold ${r.friday ? 'text-amber-400' : isToday ? 'text-green-400' : 'text-gray-100'}">${r.day}বার${r.friday ? ' (রিভিশন ডে)' : ''}</span>
-        ${isToday ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-300 font-semibold">আজ</span>' : ''}
-      </div>
-      <div class="grid grid-cols-2 gap-1.5 text-xs">
-        <div class="bg-gray-800/60 rounded-lg px-2.5 py-1.5"><span class="text-amber-400 font-semibold">Math:</span> <span class="text-gray-300">${r.math}</span></div>
-        <div class="bg-gray-800/60 rounded-lg px-2.5 py-1.5"><span class="text-blue-400 font-semibold">Phys:</span> <span class="text-gray-300">${r.phys}</span></div>
-        <div class="bg-gray-800/60 rounded-lg px-2.5 py-1.5"><span class="text-green-400 font-semibold">Chem:</span> <span class="text-gray-300">${r.chem}</span></div>
-        <div class="bg-gray-800/60 rounded-lg px-2.5 py-1.5"><span class="text-pink-400 font-semibold">Bio:</span> <span class="text-gray-300">${r.bio}</span></div>
-      </div>
-    </div>`;
-  });
-  html += `</div>`;
-  document.getElementById('page-week').innerHTML = html;
-}
-
-// ═══════════════════════════════════════════════════════
-// RENDER PHASE
-// ═══════════════════════════════════════════════════════
-function renderPhase() {
-  const now = new Date();
-  const d = now.getDate();
-  const mo = now.getMonth();
-  let activeP = 1;
-  if (mo === 11 && d >= 16) activeP = 2;
-  if (mo === 0) activeP = 3;
-
-  const [sy, sm, sd] = APP_CONFIG.phaseStartDate;
-  const start = new Date(sy, sm, sd);
-  const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const totalDays = APP_CONFIG.totalPlanDays;
-  const elapsed = Math.max(1, Math.min(totalDays, Math.floor((todayMidnight - start) / (1000 * 60 * 60 * 24)) + 1));
-  const pct = Math.round((elapsed / totalDays) * 100);
-
-  let html = `
-  <div class="bg-gray-900 rounded-xl p-3 mb-3 border border-gray-800/80">
-    <div class="flex justify-between text-xs mb-2">
-      <span class="text-gray-400">Overall progress (দিন ${toBn(elapsed)} / ${toBn(totalDays)})</span>
-      <span class="text-violet-400 font-bold">${pct}%</span>
-    </div>
-    <div class="h-2 bg-gray-800 rounded-full overflow-hidden">
-      <div class="h-full rounded-full transition-all" style="width:${pct}%;background:linear-gradient(90deg,#7c3aed,#3b82f6)"></div>
-    </div>
-  </div>`;
-
-  PHASES.forEach(p => {
-    const isActive = p.num === activeP;
-    html += `
-    <div class="bg-gray-900 rounded-xl p-4 mb-2.5 border ${isActive ? 'border-violet-500' : 'border-gray-800/80'}">
-      <div class="flex items-center gap-2 mb-1">
-        <span style="color:${p.col}" class="text-lg">●</span>
-        <span class="font-bold text-sm">${p.title}</span>
-        ${isActive ? '<span class="text-xs bg-violet-500/20 text-violet-300 px-2 py-0.5 rounded-full">এখন</span>' : ''}
-      </div>
-      <div class="text-xs text-gray-400 mb-3">${p.dates}</div>
-      <div class="space-y-1.5">
-        ${p.items.map(it => `<div class="flex gap-2 text-sm text-gray-200"><span style="color:${p.col}" class="mt-0.5 flex-shrink-0">●</span><span>${it}</span></div>`).join('')}
-      </div>
-    </div>`;
-  });
-
-  document.getElementById('page-phase').innerHTML = html;
-}
-
-// ═══════════════════════════════════════════════════════
-// RENDER RULES
-// ═══════════════════════════════════════════════════════
-function renderRules() {
-  document.getElementById('page-rules').innerHTML = RULES.map(r => `
-    <div class="bg-gray-900 rounded-xl p-4 mb-2.5 flex gap-3 border border-gray-800/80">
-      <div class="text-2xl font-black text-violet-500 leading-none mt-0.5">${toBn(r.n)}</div>
-      <div class="text-sm leading-relaxed text-gray-200"><span class="text-amber-400 font-semibold">${r.em}</span>${r.rest}</div>
-    </div>`).join('');
-}
-
-// ═══════════════════════════════════════════════════════
-// TAB — hash routing for PWA shortcuts
-// ═══════════════════════════════════════════════════════
-function setTab(t) {
-  activeTab = t;
-  if (location.hash !== '#' + t) location.hash = t;
-  document.querySelectorAll('.page').forEach(el => el.classList.add('hidden'));
-  document.getElementById('page-' + t).classList.remove('hidden');
-  document.querySelectorAll('[id^=tab-]').forEach(el => el.classList.remove('tab-active'));
-  document.getElementById('tab-' + t).classList.add('tab-active');
-}
-
-function renderActive() {
-  renderToday();
-  renderSyllabus();
-  renderWeek();
-  renderPhase();
-  renderRules();
-}
-
-// ═══════════════════════════════════════════════════════
-// SERVICE WORKER REGISTRATION
-// ═══════════════════════════════════════════════════════
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js')
-      .then(r => console.log('SW registered:', r.scope))
-      .catch(e => console.log('SW error:', e));
-  });
-}
-
-// ═══════════════════════════════════════════════════════
-// BOOT
-// ═══════════════════════════════════════════════════════
-loadLocal();
-renderActive();
-
-const validTabs = ['today', 'syllabus', 'week', 'phase', 'rules'];
-const hashTab = location.hash.replace('#', '');
-if (validTabs.includes(hashTab)) setTab(hashTab);
-else setTab('today');
-
-window.addEventListener('hashchange', () => {
-  const t = location.hash.replace('#', '');
-  if (validTabs.includes(t)) setTab(t);
-});
-
-document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) renderToday();
-});
-
-setInterval(() => { renderToday(); }, 60000);
+const RULES = [
+  {n:1, em:'Class দেখা ≠ পড়া।', rest:' Class এর পরে অবশ্যই খাতায় নিজে অঙ্ক ও সমীকরণ লিখবে, নইলে পরীক্ষায় মনে থাকবে না।'},
+  {n:2, em:'Phone একটাই কাজে।', rest:' Recorded class দেখার সময় সব notification off, সোশ্যাল মিডিয়া বন্ধ রাখবে।'},
+  {n:3, em:'Board question (CQ + MCQ) ছাড়া কোনো chapter complete না।', rest:' শুধু লেকচার দেখলে বোর্ড পরীক্ষায় কাজ হবে না।'},
+  {n:4, em:'দুপুরের power nap ও ৫ ওয়াক্ত নামাজ skip না।', rest:' এটা সময়ের অপচয় না, বরং ব্রেন রিফ্রেশ ও মানসিক প্রশান্তির জন্য জরুরি।'},
+  {n:5, em:'শুক্রবার নতুন কিছু না।', rest:' পুরো সপ্তাহের পড়া রিভিশন ও বোর্ড প্রশ্ন সলভ — negotiable না।'},
+  {n:6, em:'রাত ১০:৩০ এর পরে পড়া না।', rest:' শীতের রাতে পর্যাপ্ত ৭.৫ ঘণ্টা ঘুম না হলে পরদিন সকাল ৭টার সেশন নষ্ট হবে।'},
+];
