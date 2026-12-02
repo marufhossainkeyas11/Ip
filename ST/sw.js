@@ -1,4 +1,4 @@
-const CACHE = 'study-v10';
+const CACHE = 'study-v11';
 const LOCAL_ASSETS = [
   './',
   './index.html',
