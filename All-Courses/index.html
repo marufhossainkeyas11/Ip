@@ -18,7 +18,7 @@
     <header class="bg-white border-b border-gray-200 sticky top-0 z-50 shadow-sm">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
             <div class="flex items-center gap-2">
-                <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-600 to-rose-500 flex items-center justify-center text-white shadow-md">
+                <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-600 via-violet-600 to-rose-500 flex items-center justify-center text-white shadow-md">
                     <i class="fa-solid fa-layer-group text-sm"></i>
                 </div>
                 <h1 class="text-xl font-extrabold bg-clip-text text-transparent bg-gradient-to-r from-gray-900 to-gray-600">
@@ -32,38 +32,37 @@
     </header>
 
     <!-- Main Content -->
-    <main class="flex-grow max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 w-full fade-in">
+    <main class="flex-grow max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 w-full fade-in">
         
         <!-- Hero Section -->
-        <div class="text-center mb-12">
-            <h2 class="text-3xl md:text-4xl font-extrabold text-gray-900 mb-4">সকল স্টুডেন্ট ডিরেক্টরি পোর্টাল</h2>
+        <div class="text-center mb-10">
+            <h2 class="text-3xl md:text-4xl font-extrabold text-gray-900 mb-3">সকল স্টুডেন্ট ডিরেক্টরি পোর্টাল</h2>
             <p class="text-gray-500 max-w-2xl mx-auto text-sm md:text-base">
                 এক জায়গা থেকে বিভিন্ন এডুকেশনাল প্ল্যাটফর্মের স্টুডেন্ট ডাটা এবং এনরোল করা কোর্সের এক্সেস ম্যানেজ করুন। নিচের যেকোনো পোর্টালে ক্লিক করে বিস্তারিত ড্যাশবোর্ডে প্রবেশ করুন।
             </p>
         </div>
 
-        <!-- Portals Grid -->
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+        <!-- Portals Grid (Responsive 4-Columns) -->
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
             
             <!-- 1. Udvash-Unmesh Card -->
             <div class="bg-white rounded-2xl shadow-sm hover:shadow-xl transition-all duration-300 overflow-hidden flex flex-col border-t-4 border-indigo-600 group">
                 <div class="p-6 flex-grow">
-                    <div class="w-14 h-14 rounded-2xl bg-indigo-50 flex items-center justify-center text-indigo-600 text-2xl mb-4 group-hover:scale-110 transition-transform">
+                    <div class="w-12 h-12 rounded-2xl bg-indigo-50 flex items-center justify-center text-indigo-600 text-xl mb-4 group-hover:scale-110 transition-transform">
                         <i class="fa-solid fa-graduation-cap"></i>
                     </div>
                     <h3 class="text-xl font-bold text-gray-900 mb-2">Udvash-Unmesh</h3>
-                    <p class="text-sm text-gray-500 mb-4">
-                        ইঞ্জিনিয়ারিং, মেডিকেল এবং ভার্সিটি এডমিশন কোর্সের স্টুডেন্টদের ডাটাবেস। স্মার্ট সার্চ এবং এক ক্লিকে কোর্স ফিল্টারিং সুবিধা।
+                    <p class="text-xs text-gray-500 mb-4 leading-relaxed">
+                        ইঞ্জিনিয়ারিং, মেডিকেল ও ভার্সিটি ক/খ এডমিশন এবং একাডেমিক কোর্সের স্টুডেন্ট ডাটাবেস।
                     </p>
-                    <ul class="text-sm text-gray-600 space-y-2 mb-6">
-                        <li class="flex items-center gap-2"><i class="fa-solid fa-check text-indigo-500"></i> Academic & Admission Courses</li>
-                        <li class="flex items-center gap-2"><i class="fa-solid fa-check text-indigo-500"></i> Smart Search by Reg No.</li>
-                        <li class="flex items-center gap-2"><i class="fa-solid fa-check text-indigo-500"></i> Modal View with Copy Feature</li>
+                    <ul class="text-xs text-gray-600 space-y-2 mb-6 font-medium">
+                        <li class="flex items-center gap-2"><i class="fa-solid fa-check text-indigo-500"></i> Reg No & Class Filter</li>
+                        <li class="flex items-center gap-2"><i class="fa-solid fa-check text-indigo-500"></i> Indigo Theme & Modal UI</li>
                     </ul>
                 </div>
                 <div class="px-6 pb-6">
-                    <a href="https://shty.in/udvash" class="w-full flex justify-center items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-xl transition shadow-md hover:shadow-lg">
-                        Access Portal <i class="fa-solid fa-arrow-right-to-bracket"></i>
+                    <a href="https://shty.in/udvash" class="w-full flex justify-center items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 rounded-xl text-sm transition shadow-md hover:shadow-lg">
+                        Access Portal <i class="fa-solid fa-arrow-right-to-bracket text-xs"></i>
                     </a>
                 </div>
             </div>
@@ -71,22 +70,21 @@
             <!-- 2. Ghoori Learning Card -->
             <div class="bg-white rounded-2xl shadow-sm hover:shadow-xl transition-all duration-300 overflow-hidden flex flex-col border-t-4 border-teal-500 group">
                 <div class="p-6 flex-grow">
-                    <div class="w-14 h-14 rounded-2xl bg-teal-50 flex items-center justify-center text-teal-600 text-2xl mb-4 group-hover:scale-110 transition-transform">
+                    <div class="w-12 h-12 rounded-2xl bg-teal-50 flex items-center justify-center text-teal-600 text-xl mb-4 group-hover:scale-110 transition-transform">
                         <i class="fa-solid fa-laptop-code"></i>
                     </div>
                     <h3 class="text-xl font-bold text-gray-900 mb-2">Ghoori Learning</h3>
-                    <p class="text-sm text-gray-500 mb-4">
-                        স্কিল ডেভেলপমেন্ট এবং প্রফেশনাল কোর্সের বিশাল সংগ্রহ। এসইও, গ্রাফিক্স ডিজাইন, ডিজিটাল মার্কেটিং কোর্সের স্টুডেন্ট পোর্টাল।
+                    <p class="text-xs text-gray-500 mb-4 leading-relaxed">
+                        স্কিল ডেভেলপমেন্ট, এসইও, গ্রাফিক্স ও প্রফেশনাল অনলাইন কোর্সের স্টুডেন্ট পোর্টাল।
                     </p>
-                    <ul class="text-sm text-gray-600 space-y-2 mb-6">
-                        <li class="flex items-center gap-2"><i class="fa-solid fa-check text-teal-500"></i> Skill Development Courses</li>
+                    <ul class="text-xs text-gray-600 space-y-2 mb-6 font-medium">
                         <li class="flex items-center gap-2"><i class="fa-solid fa-check text-teal-500"></i> Search by Mobile Number</li>
-                        <li class="flex items-center gap-2"><i class="fa-solid fa-check text-teal-500"></i> Category based Badge UI</li>
+                        <li class="flex items-center gap-2"><i class="fa-solid fa-check text-teal-500"></i> Teal Theme & Skill Badges</li>
                     </ul>
                 </div>
                 <div class="px-6 pb-6">
-                    <a href="https://shty.in/ghoori" class="w-full flex justify-center items-center gap-2 bg-teal-600 hover:bg-teal-700 text-white font-bold py-3 rounded-xl transition shadow-md hover:shadow-lg">
-                        Access Portal <i class="fa-solid fa-arrow-right-to-bracket"></i>
+                    <a href="https://shty.in/ghoori" class="w-full flex justify-center items-center gap-2 bg-teal-600 hover:bg-teal-700 text-white font-bold py-2.5 rounded-xl text-sm transition shadow-md hover:shadow-lg">
+                        Access Portal <i class="fa-solid fa-arrow-right-to-bracket text-xs"></i>
                     </a>
                 </div>
             </div>
@@ -94,58 +92,70 @@
             <!-- 3. Edge Course BD Card -->
             <div class="bg-white rounded-2xl shadow-sm hover:shadow-xl transition-all duration-300 overflow-hidden flex flex-col border-t-4 border-rose-500 group">
                 <div class="p-6 flex-grow">
-                    <div class="w-14 h-14 rounded-2xl bg-rose-50 flex items-center justify-center text-rose-600 text-2xl mb-4 group-hover:scale-110 transition-transform">
+                    <div class="w-12 h-12 rounded-2xl bg-rose-50 flex items-center justify-center text-rose-600 text-xl mb-4 group-hover:scale-110 transition-transform">
                         <i class="fa-solid fa-book-open-reader"></i>
                     </div>
                     <h3 class="text-xl font-bold text-gray-900 mb-2">Edge Course BD</h3>
-                    <p class="text-sm text-gray-500 mb-4">
-                        Hulkenstein অ্যাপ এর আওতাভুক্ত একাডেমিক, এমসিকিউ (MCQ) এবং স্পেশাল এডমিশন কোর্সের ডিরেক্টরি।
+                    <p class="text-xs text-gray-500 mb-4 leading-relaxed">
+                        Hulkenstein অ্যাপের অন্তর্ভুক্ত HSC একাডেমিক, রিভিশন ও MCQ কোর্সের অ্যাকাউন্ট ডিরেক্টরি।
                     </p>
-                    <ul class="text-sm text-gray-600 space-y-2 mb-6">
-                        <li class="flex items-center gap-2"><i class="fa-solid fa-check text-rose-500"></i> HSC & Admission Programs</li>
-                        <li class="flex items-center gap-2"><i class="fa-solid fa-check text-rose-500"></i> Find by Account ID</li>
-                        <li class="flex items-center gap-2"><i class="fa-solid fa-check text-rose-500"></i> Clean Rose Theme UI</li>
+                    <ul class="text-xs text-gray-600 space-y-2 mb-6 font-medium">
+                        <li class="flex items-center gap-2"><i class="fa-solid fa-check text-rose-500"></i> Search by Account ID</li>
+                        <li class="flex items-center gap-2"><i class="fa-solid fa-check text-rose-500"></i> Rose Red Theme Layout</li>
                     </ul>
                 </div>
                 <div class="px-6 pb-6">
-                    <a href="https://shty.in/edge" class="w-full flex justify-center items-center gap-2 bg-rose-600 hover:bg-rose-700 text-white font-bold py-3 rounded-xl transition shadow-md hover:shadow-lg">
-                        Access Portal <i class="fa-solid fa-arrow-right-to-bracket"></i>
+                    <a href="https://shty.in/edge" class="w-full flex justify-center items-center gap-2 bg-rose-600 hover:bg-rose-700 text-white font-bold py-2.5 rounded-xl text-sm transition shadow-md hover:shadow-lg">
+                        Access Portal <i class="fa-solid fa-arrow-right-to-bracket text-xs"></i>
                     </a>
                 </div>
             </div>
 
-            <!-- Future App Placeholder (Optional/Hidden for now, shown as an example) -->
-            <!-- 
-            <div class="bg-gray-50 rounded-2xl border-2 border-dashed border-gray-300 flex flex-col items-center justify-center p-8 text-center opacity-70 hover:opacity-100 transition cursor-pointer">
-                <i class="fa-solid fa-plus-circle text-4xl text-gray-400 mb-3"></i>
-                <h3 class="text-lg font-bold text-gray-600">Add New Portal</h3>
-                <p class="text-xs text-gray-400 mt-2">New integration coming soon...</p>
-            </div> 
-            -->
+            <!-- 4. ACS (Apar's Classroom) Card -->
+            <div class="bg-white rounded-2xl shadow-sm hover:shadow-xl transition-all duration-300 overflow-hidden flex flex-col border-t-4 border-violet-600 group">
+                <div class="p-6 flex-grow">
+                    <div class="w-12 h-12 rounded-2xl bg-violet-50 flex items-center justify-center text-violet-600 text-xl mb-4 group-hover:scale-110 transition-transform">
+                        <i class="fa-solid fa-chalkboard-user"></i>
+                    </div>
+                    <h3 class="text-xl font-bold text-gray-900 mb-2">ACS (Apar's Classroom)</h3>
+                    <p class="text-xs text-gray-500 mb-4 leading-relaxed">
+                        Apar's Classroom এর HSC, Engineering, Physics & Chemistry কোর্সের অ্যাকাউন্ট পোর্টাল।
+                    </p>
+                    <ul class="text-xs text-gray-600 space-y-2 mb-6 font-medium">
+                        <li class="flex items-center gap-2"><i class="fa-solid fa-check text-violet-500"></i> Search by Email & Mobile</li>
+                        <li class="flex items-center gap-2"><i class="fa-solid fa-check text-violet-500"></i> Violet Theme & Fast Copy</li>
+                    </ul>
+                </div>
+                <div class="px-6 pb-6">
+                    <a href="https://shty.in/acs" class="w-full flex justify-center items-center gap-2 bg-violet-600 hover:bg-violet-700 text-white font-bold py-2.5 rounded-xl text-sm transition shadow-md hover:shadow-lg">
+                        Access Portal <i class="fa-solid fa-arrow-right-to-bracket text-xs"></i>
+                    </a>
+                </div>
+            </div>
 
         </div>
     </main>
 
     <!-- Footer Section -->
     <footer class="bg-white border-t border-gray-200 mt-auto">
-        <div class="max-w-7xl mx-auto px-4 py-8 flex flex-col items-center text-center gap-4">
-            <div class="flex gap-4 mb-2">
-                <a href="https://m.facebook.com/marufhossainkeyas" target="_blank" class="w-10 h-10 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center hover:bg-blue-600 hover:text-white transition shadow-sm">
-                    <i class="fa-brands fa-facebook-f text-lg"></i>
+        <div class="max-w-7xl mx-auto px-4 py-6 flex flex-col items-center text-center gap-3">
+            <div class="flex gap-4">
+                <a href="https://m.facebook.com/marufhossainkeyas" target="_blank" class="w-9 h-9 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center hover:bg-blue-600 hover:text-white transition shadow-sm">
+                    <i class="fa-brands fa-facebook-f text-sm"></i>
                 </a>
-                <a href="https://www.instagram.com/marufhossainkeyas" target="_blank" class="w-10 h-10 rounded-full bg-pink-50 text-pink-600 flex items-center justify-center hover:bg-pink-600 hover:text-white transition shadow-sm">
-                    <i class="fa-brands fa-instagram text-lg"></i>
+                <a href="https://www.instagram.com/marufhossainkeyas" target="_blank" class="w-9 h-9 rounded-full bg-pink-50 text-pink-600 flex items-center justify-center hover:bg-pink-600 hover:text-white transition shadow-sm">
+                    <i class="fa-brands fa-instagram text-sm"></i>
                 </a>
-                <a href="https://wa.me/marufhossainkeyas" target="_blank" class="w-10 h-10 rounded-full bg-green-50 text-green-600 flex items-center justify-center hover:bg-green-600 hover:text-white transition shadow-sm">
-                    <i class="fa-brands fa-whatsapp text-lg"></i>
+                <a href="https://wa.me/marufhossainkeyas" target="_blank" class="w-9 h-9 rounded-full bg-green-50 text-green-600 flex items-center justify-center hover:bg-green-600 hover:text-white transition shadow-sm">
+                    <i class="fa-brands fa-whatsapp text-sm"></i>
                 </a>
             </div>
             
             <div>
                 <p class="text-sm font-bold text-gray-800">
-                    Designed & Developed by <span class="bg-clip-text text-transparent bg-gradient-to-r from-indigo-500 to-rose-500">@marufhossainkeyas</span>
+                    Developed by <span class="bg-clip-text text-transparent bg-gradient-to-r from-indigo-500 via-violet-500 to-rose-500">@marufhossainkeyas</span>
                 </p>
-                <p class="text-xs text-gray-500 mt-1">
+                <p class="text-xs text-gray-400 mt-0.5">
                     © 2026 Student Directory Portal System. All rights reserved.
                 </p>
             </div>
